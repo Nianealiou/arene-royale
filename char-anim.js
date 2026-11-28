@@ -1,189 +1,161 @@
 /**
- * Arène Royale — personnages KinemIQ (CC0) + animations FBX
- * Remplace les cubes procéduraux quand les assets sont chargés.
+ * Personnages Ducz/Quaternius (GLB CC0) + animations intégrées
+ * Idle, Walk, Run, Death, Roll, Gun_Shoot, HitRecieve, etc.
  */
 (function () {
-  const BASE = 'models/';
-  const ANIM_DIR = BASE + 'anims/';
-  const MANNEQUIN = BASE + 'KinemIQ_Mannequin.fbx';
-
-  const ANIM_FILES = {
-    idle: 'Idle_relaxed.fbx',
-    walk: 'Walk_forwards.fbx',
-    run: 'Run_jog_forwards.fbx',
-    sprint: 'Run_sprint.fbx',
-    crouchIdle: 'Idle_crouching.fbx',
-    crouchWalk: 'Walk_crouched_forwards.fbx',
-    jump: 'Jump_in_the_air.fbx',
-    jumpStart: 'Jump_take_off.fbx',
-    jumpLand: 'Jump_landing.fbx',
-    death: 'Death_fall_backwards.fbx',
-    dodge: 'Dodge_roll.fbx',
-    hit: 'Hit_knockback.fbx'
+  const MODELS = {
+    player: 'models/Male/Swat.glb',
+    lobby: 'models/Male/Casual_Hoodie.glb',
+    botEnemy: [
+      'models/Male/Punk.glb',
+      'models/Female/Punk.glb',
+      'models/Male/Worker.glb',
+      'models/Female/Soldier.glb'
+    ],
+    botAlly: 'models/Female/Soldier.glb'
   };
 
   const CharAnim = {
     ready: false,
     loading: false,
-    error: null,
-    template: null,
-    clips: {},
-    scale: 0.01, // FBX KinemIQ / Quaternius souvent en cm
-    yOffset: 0,
+    cache: {}, // url -> { scene, clips }
+    scale: 1,
 
-    load(onDone) {
+    loadAll(done) {
       if (this.ready || this.loading) {
-        if (this.ready && onDone) onDone();
+        if (this.ready && done) done();
         return;
       }
-      if (typeof THREE === 'undefined' || typeof THREE.FBXLoader === 'undefined') {
-        this.error = 'FBXLoader manquant';
-        console.warn('[CharAnim]', this.error);
+      if (typeof THREE === 'undefined' || typeof THREE.GLTFLoader === 'undefined') {
+        console.warn('[CharAnim] GLTFLoader absent');
         return;
       }
       this.loading = true;
-      const loader = new THREE.FBXLoader();
+      const urls = new Set([
+        MODELS.player,
+        MODELS.lobby,
+        MODELS.botAlly,
+        ...MODELS.botEnemy
+      ]);
+      const loader = new THREE.GLTFLoader();
       const self = this;
-
-      loader.load(
-        MANNEQUIN,
-        function (fbx) {
-          self._prepareTemplate(fbx);
-          self._loadClips(loader, function () {
-            self.ready = true;
-            self.loading = false;
-            console.log('[CharAnim] Prêt —', Object.keys(self.clips).join(', '));
-            if (onDone) onDone();
-            try {
-              if (typeof toast === 'function') toast('Perso 3D animé chargé');
-            } catch (e) {}
-          });
-        },
-        undefined,
-        function (err) {
-          self.loading = false;
-          self.error = err;
-          console.warn('[CharAnim] Échec mannequin', err);
-        }
-      );
-    },
-
-    _prepareTemplate(fbx) {
-      fbx.traverse(function (o) {
-        if (o.isMesh) {
-          o.castShadow = true;
-          o.receiveShadow = true;
-          if (o.material) {
-            const mats = Array.isArray(o.material) ? o.material : [o.material];
-            mats.forEach(function (m) {
-              if (m) {
-                m.side = THREE.FrontSide;
-                m.skinning = true;
+      let left = urls.size;
+      urls.forEach(function (url) {
+        loader.load(
+          url,
+          function (gltf) {
+            const clips = {};
+            (gltf.animations || []).forEach(function (c) {
+              clips[c.name] = c;
+            });
+            gltf.scene.traverse(function (o) {
+              if (o.isMesh) {
+                o.castShadow = true;
+                o.receiveShadow = true;
+                if (o.material) {
+                  const mats = Array.isArray(o.material) ? o.material : [o.material];
+                  mats.forEach(function (m) {
+                    if (m) m.side = THREE.FrontSide;
+                  });
+                }
               }
             });
-          }
-        }
-      });
-      // Taille joueur ~1.7 m
-      fbx.scale.setScalar(this.scale);
-      fbx.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(fbx);
-      const size = new THREE.Vector3();
-      box.getSize(size);
-      if (size.y > 0.01) {
-        const targetH = 1.75;
-        const s = targetH / size.y;
-        fbx.scale.multiplyScalar(s);
-        fbx.updateMatrixWorld(true);
-        box.setFromObject(fbx);
-      }
-      this.yOffset = -box.min.y;
-      fbx.position.y = this.yOffset;
-      this.template = fbx;
-    },
-
-    _loadClips(loader, done) {
-      const keys = Object.keys(ANIM_FILES);
-      let left = keys.length;
-      const self = this;
-      if (!left) {
-        done();
-        return;
-      }
-      keys.forEach(function (key) {
-        loader.load(
-          ANIM_DIR + ANIM_FILES[key],
-          function (obj) {
-            if (obj.animations && obj.animations.length) {
-              const clip = obj.animations[0];
-              clip.name = key;
-              self.clips[key] = clip;
+            // hauteur ~1.75 m
+            const box = new THREE.Box3().setFromObject(gltf.scene);
+            const size = new THREE.Vector3();
+            box.getSize(size);
+            let root = gltf.scene;
+            if (size.y > 0.01) {
+              const s = 1.75 / size.y;
+              root.scale.setScalar(s);
+              root.updateMatrixWorld(true);
+              box.setFromObject(root);
             }
-            if (--left === 0) done();
+            root.position.y = -box.min.y * (root.scale.y || 1);
+            // recalcul offset
+            root.updateMatrixWorld(true);
+            const b2 = new THREE.Box3().setFromObject(root);
+            root.position.y -= b2.min.y;
+
+            self.cache[url] = { template: root, clips: clips };
+            console.log('[CharAnim] OK', url, 'anims:', Object.keys(clips).join(','));
+            if (--left === 0) {
+              self.ready = true;
+              self.loading = false;
+              try {
+                if (typeof toast === 'function') toast('Persos 3D chargés');
+              } catch (e) {}
+              if (done) done();
+            }
           },
           undefined,
-          function () {
-            if (--left === 0) done();
+          function (err) {
+            console.warn('[CharAnim] fail', url, err);
+            if (--left === 0) {
+              self.loading = false;
+              if (Object.keys(self.cache).length) {
+                self.ready = true;
+                if (done) done();
+              }
+            }
           }
         );
       });
     },
 
-    /** Crée une instance joueur/bot */
-    create(tint) {
-      if (!this.ready || !this.template) return null;
-      const root = this.template.clone(true);
+    create(url) {
+      const pack = this.cache[url];
+      if (!pack) return null;
+      const root = pack.template.clone(true);
+      // clone materials
       root.traverse(function (o) {
         if (o.isMesh && o.material) {
-          o.material = o.material.clone();
-          if (tint != null && o.material.color) {
-            // teinte légère sur matériaux non-peau
-            const c = o.material.color;
-            if (c.r + c.g + c.b > 0.3) {
-              c.lerp(new THREE.Color(tint), 0.35);
-            }
-          }
-        }
-        if (o.isSkinnedMesh && o.skeleton) {
-          // clone skeleton is handled by clone(true) in recent three; r128 may share
+          o.material = Array.isArray(o.material)
+            ? o.material.map(function (m) {
+                return m.clone();
+              })
+            : o.material.clone();
         }
       });
-      root.position.set(0, 0, 0);
       const mixer = new THREE.AnimationMixer(root);
       const actions = {};
-      const self = this;
-      Object.keys(this.clips).forEach(function (k) {
-        const a = mixer.clipAction(self.clips[k]);
+      Object.keys(pack.clips).forEach(function (name) {
+        const a = mixer.clipAction(pack.clips[name]);
         a.enabled = true;
-        a.setEffectiveWeight(1);
-        a.clampWhenFinished = true;
-        actions[k] = a;
+        actions[name] = a;
       });
-      if (actions.idle) {
-        actions.idle.play();
-        actions.idle.loop = THREE.LoopRepeat;
+      if (actions.Idle) {
+        actions.Idle.reset().play();
+        actions.Idle.setLoop(THREE.LoopRepeat, Infinity);
+      } else if (actions.Idle_Neutral) {
+        actions.Idle_Neutral.reset().play();
       }
       return {
         root: root,
         mixer: mixer,
         actions: actions,
-        current: 'idle',
-        fade: 0.2
+        current: actions.Idle ? 'Idle' : 'Idle_Neutral',
+        url: url
       };
     },
 
     play(rig, name, opts) {
       if (!rig || !rig.actions) return;
       opts = opts || {};
-      if (!rig.actions[name]) name = 'idle';
+      if (!rig.actions[name]) {
+        if (name === 'Idle' && rig.actions.Idle_Neutral) name = 'Idle_Neutral';
+        else if (name === 'Run' && rig.actions.Walk) name = 'Walk';
+        else if (!rig.actions[name]) return;
+      }
       if (rig.current === name && !opts.force) return;
-      const next = rig.actions[name];
+      const fade = opts.fade != null ? opts.fade : 0.18;
       const prev = rig.actions[rig.current];
-      if (prev && prev !== next) prev.fadeOut(opts.fade != null ? opts.fade : 0.2);
+      const next = rig.actions[name];
+      if (prev && prev !== next) prev.fadeOut(fade);
       if (next) {
         next.reset();
         next.setEffectiveWeight(1);
-        next.fadeIn(opts.fade != null ? opts.fade : 0.2);
+        next.fadeIn(fade);
         next.play();
         if (opts.once) {
           next.setLoop(THREE.LoopOnce, 0);
@@ -195,114 +167,107 @@
       rig.current = name;
     },
 
-    /**
-     * state: { mv, run, sprint, st, air, slide, dead, land }
-     * st: 0 stand, 1 crouch, 2 prone
-     */
     applyState(rig, state, dt) {
       if (!rig || !rig.mixer) return;
       if (state.dead) {
-        this.play(rig, 'death', { once: true, fade: 0.15 });
+        this.play(rig, 'Death', { once: true, fade: 0.12 });
+      } else if (state.hit) {
+        this.play(rig, 'HitRecieve', { once: true, fade: 0.1 });
       } else if (state.slide) {
-        this.play(rig, 'dodge', { once: true });
+        this.play(rig, 'Roll', { once: true });
+      } else if (state.shoot && state.mv > 0.2) {
+        this.play(rig, 'Run_Shoot');
+      } else if (state.shoot) {
+        this.play(rig, state.aim ? 'Idle_Gun_Pointing' : 'Gun_Shoot', { once: !state.aim });
       } else if (state.air) {
-        this.play(rig, 'jump');
+        // pas d'anim jump dédiée → Run en air léger ou Idle
+        this.play(rig, state.mv > 0.15 ? 'Run' : 'Idle');
       } else if (state.st === 1 || state.st === 2) {
-        if (state.mv > 0.15) this.play(rig, 'crouchWalk');
-        else this.play(rig, 'crouchIdle');
-      } else if (state.mv > 0.15) {
-        if (state.sprint) this.play(rig, 'sprint');
-        else if (state.run) this.play(rig, 'run');
-        else this.play(rig, 'walk');
+        // pas de crouch dans le pack → Walk lent / Idle
+        this.play(rig, state.mv > 0.15 ? 'Walk' : 'Idle');
+      } else if (state.mv > 0.55) {
+        this.play(rig, 'Run');
+      } else if (state.mv > 0.12) {
+        this.play(rig, 'Walk');
       } else {
-        this.play(rig, 'idle');
+        this.play(rig, state.weaponIdle || 'Idle');
       }
-      // vitesse de lecture selon déplacement
       const act = rig.actions[rig.current];
-      if (act && (rig.current === 'walk' || rig.current === 'run' || rig.current === 'sprint' || rig.current === 'crouchWalk')) {
-        act.timeScale = 0.7 + Math.min(1.2, state.mv || 0) * 0.8;
-      } else if (act) {
-        act.timeScale = 1;
-      }
+      if (act && (rig.current === 'Walk' || rig.current === 'Run' || rig.current === 'Run_Shoot')) {
+        act.timeScale = 0.75 + Math.min(1, state.mv || 0) * 0.6;
+      } else if (act) act.timeScale = 1;
       rig.mixer.update(dt);
     }
   };
 
   window.CharAnim = CharAnim;
 
-  // --- Intégration jeu ---
-  function swapPlayerModel() {
+  function stripOld(pmRef) {
+    if (pmRef && pmRef.parent) pmRef.parent.remove(pmRef);
+  }
+
+  function swapPlayer() {
     if (!CharAnim.ready || typeof scene === 'undefined') return;
-    const tint = typeof CFG !== 'undefined' ? CFG.col : 0x2f6fb5;
-    const rig = CharAnim.create(tint);
+    const rig = CharAnim.create(MODELS.player);
     if (!rig) return;
-    if (typeof pm !== 'undefined' && pm && pm.parent) {
-      scene.remove(pm);
-    }
+    if (typeof pm !== 'undefined' && pm) stripOld(pm);
     window.pm = rig.root;
     window._playerRig = rig;
     scene.add(rig.root);
     pm.visible = typeof CFG !== 'undefined' ? !!CFG.tp : true;
-    // arme sur la main si possible
+    if (pm.userData) pm.userData.k1 = null;
     try {
       if (typeof setW === 'function') setW();
     } catch (e) {}
   }
 
-  function swapBotModels() {
+  function swapBots() {
     if (!CharAnim.ready || typeof bots === 'undefined') return;
     bots.forEach(function (b, i) {
       if (b._rig) return;
-      const tint = b.team === 0 ? 0x36e2ff : 0xff3fa4;
-      const rig = CharAnim.create(tint);
+      const ally = typeof MODE !== 'undefined' && MODE && b.team === 0;
+      const url = ally
+        ? MODELS.botAlly
+        : MODELS.botEnemy[i % MODELS.botEnemy.length];
+      const rig = CharAnim.create(url);
       if (!rig) return;
       if (b.m && b.m.parent) scene.remove(b.m);
       b.m = rig.root;
       b._rig = rig;
       scene.add(b.m);
       b.m.position.set(b.x, b.y || 0, b.z);
+      if (b.m.userData) b.m.userData.k1 = null;
     });
   }
 
   function swapLobby() {
     if (!CharAnim.ready || typeof lb === 'undefined' || !lb) return;
     try {
-      const rig = CharAnim.create(typeof CFG !== 'undefined' ? CFG.col : 0x2f6fb5);
+      const rig = CharAnim.create(MODELS.lobby);
       if (!rig) return;
       if (typeof lch !== 'undefined' && lch && lch.parent) lch.parent.remove(lch);
       window.lch = rig.root;
       window._lobbyRig = rig;
       lb.add(rig.root);
-      CharAnim.play(rig, 'idle');
-    } catch (e) {}
+      CharAnim.play(rig, 'Idle');
+    } catch (e) {
+      console.warn(e);
+    }
   }
 
-  // Hook après chargement
-  function bootChar() {
-    CharAnim.load(function () {
-      swapLobby();
-      if (typeof run !== 'undefined' && run && typeof phase !== 'undefined' && phase === 'play') {
-        swapPlayerModel();
-        swapBotModels();
-      }
-    });
-  }
-
-  // Patch animTick pour piloter le mixer
-  function patchLoop() {
-    if (window.__charPatched) return;
-    window.__charPatched = true;
+  function patchAnimTick() {
+    if (window.__charPatched2) return;
+    window.__charPatched2 = true;
     const prev = window.animTick;
     window.animTick = function (dt) {
       if (typeof prev === 'function') prev(dt);
       if (!CharAnim.ready) return;
 
-      // Lobby idle
       if (window._lobbyRig && (!window.run || window.phase === 'menu')) {
         window._lobbyRig.mixer.update(dt);
+        if (window.lch) window.lch.rotation.y += dt * 0.35;
       }
 
-      // Joueur
       if (window._playerRig && typeof P !== 'undefined' && P && window.pm) {
         const mv = Math.hypot(typeof jx === 'number' ? jx : 0, typeof jy === 'number' ? jy : 0);
         const air =
@@ -314,22 +279,21 @@
           window._playerRig,
           {
             mv: mv,
-            run: typeof sprinting !== 'undefined' && sprinting && mv > 0.2,
-            sprint: typeof sprinting !== 'undefined' && sprinting && mv > 0.5,
+            run: typeof sprinting !== 'undefined' && sprinting,
             st: typeof st !== 'undefined' ? st : 0,
             air: air,
             slide: typeof sliding !== 'undefined' && sliding,
-            dead: P.hp <= 0
+            dead: P.hp <= 0,
+            shoot: typeof fh !== 'undefined' && fh,
+            aim: typeof aiming !== 'undefined' && aiming
           },
           dt
         );
         pm.position.set(P.x, P.y, P.z);
-        pm.rotation.y = P.yaw + Math.PI;
-        // désactiver pose procédurale si rig skinned
+        pm.rotation.set(0, P.yaw + Math.PI, 0);
         if (pm.userData) pm.userData.k1 = null;
       }
 
-      // Bots
       if (typeof bots !== 'undefined') {
         bots.forEach(function (b) {
           if (!b._rig || !b.m) return;
@@ -339,58 +303,57 @@
             {
               mv: sp,
               run: sp > 0.55,
-              sprint: sp > 0.9,
               st: 0,
               air: false,
               slide: false,
-              dead: b.hp <= 0
+              dead: b.hp <= 0,
+              shoot: !!b.mz
             },
             dt
           );
           b.m.position.set(b.x, b.y || 0, b.z);
-          if (b.m.rotation) b.m.rotation.y = (b.yaw != null ? b.yaw : 0) + Math.PI;
+          // yaw bot si dispo
+          if (b.yaw != null) b.m.rotation.y = b.yaw + Math.PI;
+          else if (b.tg && P) {
+            b.m.rotation.y = Math.atan2(P.x - b.x, P.z - b.z) + Math.PI;
+          }
         });
       }
     };
   }
 
-  // Quand une partie démarre, échanger les modèles
   function patchStart() {
-    if (typeof start !== 'function' || window.__charStartPatched) return;
-    window.__charStartPatched = true;
+    if (typeof start !== 'function' || window.__charStart2) return;
+    window.__charStart2 = true;
     const s0 = start;
     window.start = function () {
       s0.apply(this, arguments);
       setTimeout(function () {
         if (CharAnim.ready) {
-          swapPlayerModel();
-          swapBotModels();
+          swapPlayer();
+          swapBots();
         }
-      }, 200);
+      }, 300);
     };
   }
 
-  function tryPatch() {
-    patchLoop();
-    patchStart();
-  }
-
-  // Démarrage différé : THREE + FBXLoader doivent exister
-  function waitAndBoot() {
-    if (typeof THREE === 'undefined' || typeof THREE.FBXLoader === 'undefined') {
-      setTimeout(waitAndBoot, 200);
+  function boot() {
+    if (typeof THREE === 'undefined' || typeof THREE.GLTFLoader === 'undefined') {
+      setTimeout(boot, 250);
       return;
     }
-    tryPatch();
-    bootChar();
-    // re-patch au cas où start est redéfini plus tard
-    setTimeout(tryPatch, 1000);
-    setTimeout(tryPatch, 3000);
+    patchAnimTick();
+    patchStart();
+    CharAnim.loadAll(function () {
+      swapLobby();
+      if (typeof run !== 'undefined' && run) {
+        swapPlayer();
+        swapBots();
+      }
+    });
+    setTimeout(patchStart, 1500);
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', waitAndBoot);
-  } else {
-    waitAndBoot();
-  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
 })();
