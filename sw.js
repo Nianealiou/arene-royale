@@ -1,7 +1,7 @@
-const V='ar-202611281103-ducz',FILES=[
+const V='ar-202611281720-charfix',FILES=[
   './','./index.html','./manifest.webmanifest',
   './icon-192.png','./icon-512.png','./icon-maskable-512.png',
-  './GLTFLoader.js','./char-anim.js',
+  './GLTFLoader.js','./SkeletonUtils.js','./char-anim.js',
   './models/Male/Swat.glb','./models/Male/Punk.glb',
   './models/Male/Casual_Hoodie.glb','./models/Male/Worker.glb',
   './models/Female/Soldier.glb','./models/Female/Punk.glb'
