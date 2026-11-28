@@ -180,6 +180,23 @@ body.menu-open #hudTop{visibility:hidden}
 
 </script>
 <script>
+// Diagnostic : affiche à l'écran les erreurs (JS, WebGL, Three.js) pour comprendre un écran noir. Touche le cadre pour le fermer.
+(function(){
+ var log=[],box=null;
+ function show(){if(!document.body)return;if(!box){box=document.createElement('div');box.id='diag';box.style.cssText='position:fixed;left:0;right:0;top:0;max-height:55%;overflow:auto;background:#000d;color:#ffb3c6;font:11px/1.35 monospace;padding:6px 8px;z-index:300;white-space:pre-wrap';box.onclick=function(){box.style.display='none'};document.body.appendChild(box)}box.style.display='block';box.textContent='DIAGNOSTIC (touche pour fermer)\n'+log.slice(-14).join('\n')}
+ function add(t){log.push(t);if(log.length>60)log.shift();show()}
+ window.diagErr=function(e){add('Erreur : '+(e&&e.message||e)+(e&&e.stack?'\n'+String(e.stack).split('\n').slice(0,3).join('\n'):''))};
+ window.addEventListener('error',function(e){add('Erreur JS : '+e.message+' ('+(e.filename||'').split('/').pop()+':'+e.lineno+')')});
+ window.addEventListener('unhandledrejection',function(e){add('Promesse rejetée : '+(e.reason&&e.reason.message||e.reason))});
+ var ce=console.error,cw=console.warn;
+ console.error=function(){add('console.error : '+[].slice.call(arguments).join(' ').slice(0,300));ce.apply(console,arguments)};
+ console.warn=function(){var m=[].slice.call(arguments).join(' ');if(/shader|program|WebGL|context/i.test(m))add('WebGL/THREE : '+m.slice(0,300));cw.apply(console,arguments)};
+ window.addEventListener('load',function(){try{ren.domElement.addEventListener('webglcontextlost',function(){add('Contexte WebGL perdu (mémoire graphique).')})}catch(e){}});
+ window.diagWatch=function(){window.__ld=0;var f0=window.__frames||0;setTimeout(function(){if((window.__frames||0)===f0)add('Aucune image dessinée 4 s après le lancement de la partie.')},4000)};
+})();
+
+</script>
+<script>
 // Données : cartes (MAPS), armes (WD), couleurs, réglages (CFG), état de base.
 
 addEventListener('error',e=>{const m=document.getElementById('msg');if(m)m.textContent='Erreur : '+e.message});
@@ -412,11 +429,12 @@ function start(){
   wall(w,.35,x,z+d/2,2.9,totalH-2.9,false);
 
   const H=floorH,nS=Math.ceil(H/.31),rise=H/nS,tread=.42,sz0=z-d/2+1.3,sz1=sz0+nS*tread,sw=1.7;
-  const slab=(x1,x2,z1,z2,y,col)=>{if(x2-x1<.05||z2-z1<.05)return;const m=new THREE.Mesh(new THREE.BoxGeometry(x2-x1,.2,z2-z1),MT(col));m.position.set((x1+x2)/2,y-.1,(z1+z2)/2);m.castShadow=m.receiveShadow=true;scene.add(m);om.push(m);WS.push({x1,x2,z1,z2,y})};
+  const slab=(x1,x2,z1,z2,y,col)=>{if(x2-x1<.05||z2-z1<.05)return;const m=new THREE.Mesh(new THREE.BoxGeometry(x2-x1,.2,z2-z1),MTC(col));m.position.set((x1+x2)/2,y-.1,(z1+z2)/2);m.castShadow=m.receiveShadow=true;scene.add(m);om.push(m);WS.push({x1,x2,z1,z2,y})};
   slab(x-w/2,x+w/2,z-d/2,z+d/2,.18,0x665548);
   for(let f=0;f<floors;f++){
    const cx=x+(f%2?1:-1)*(w/2-1.7),hx1=cx-sw/2,hx2=cx+sw/2,base=f*H+.18,top=(f+1)*H+.18,roofL=(f+1===floors),e=roofL?.3:0,col=roofL?0x7a4a3a:0x5a5048;
-   for(let q=0;q<nS;q++){const hh=(q+1)*rise,m=new THREE.Mesh(new THREE.BoxGeometry(sw,hh,tread),MT(0x806348));m.position.set(cx,base+hh/2,sz0+q*tread+tread/2);m.castShadow=m.receiveShadow=true;scene.add(m);om.push(m)}
+   {const sh=new THREE.Shape();sh.moveTo(0,0);for(let q=0;q<nS;q++){sh.lineTo(q*tread,(q+1)*rise);sh.lineTo((q+1)*tread,(q+1)*rise)}sh.lineTo(nS*tread,0);sh.lineTo(0,0);
+    const m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:sw,bevelEnabled:false,steps:1}),MTC(0x806348));m.rotation.y=-Math.PI/2;m.position.set(cx+sw/2,base,sz0);m.castShadow=m.receiveShadow=true;scene.add(m);om.push(m)}
    WS.push({x1:hx1,x2:hx2,z1:sz0,z2:sz1,y0:base,y1:top,rise,tread});
    slab(x-w/2-e,hx1,z-d/2-e,z+d/2+e,top,col);slab(hx2,x+w/2+e,z-d/2-e,z+d/2+e,top,col);slab(hx1,hx2,sz1,z+d/2+e,top,col);slab(hx1,hx2,z-d/2-e,sz0,top,col)}
   // Petit porche pour repérer l'entrée
@@ -487,6 +505,9 @@ window.groundAt=function(x,z,y){let g=0;for(const s of WS){if(x<s.x1||x>s.x2||z<
 window.planePos=function(t){const R=60,sp=24,V=[];for(let k=0;k<5;k++){const a=Math.PI/2+k*4*Math.PI/5;V.push([R*Math.cos(a),R*Math.sin(a)])}
  const Ls=2*R*Math.sin(2*Math.PI/5),s=sp*t,i=Math.floor(s/Ls)%5,f=(s/Ls)%1,A=V[i],B=V[(i+1)%5],hx=(B[0]-A[0])/Ls,hz=(B[1]-A[1])/Ls;window._hx=hx;window._hz=hz;
  return{x:A[0]+(B[0]-A[0])*f,z:A[1]+(B[1]-A[1])*f,ry:Math.atan2(-hz,hx),yaw:Math.atan2(-hx,-hz)}};
+
+// Matériaux partagés (évite des centaines de matériaux identiques)
+window.MTC=(function(){var c={};return function(x){return c[x]||(c[x]=MT(x))}})();
 
 </script>
 <script>
@@ -811,7 +832,7 @@ function ceilFix(){if(phase!=='play'||!window.WS||!WS.length)return;let c=1e9;fo
 </script>
 <script>
 // Boucle de jeu (loop) et commandes tactiles/clavier.
-function loop(t){if(!run)return;const dt=Math.min(.05,(t-last)/1000);last=t;up(dt);if(window.animTick)animTick(dt);ren.render(scene,cam);requestAnimationFrame(loop)}
+function loop(t){if(!run)return;const dt=Math.min(.05,(t-last)/1000);last=t;try{up(dt);if(window.animTick)animTick(dt);ren.render(scene,cam);window.__frames=(window.__frames||0)+1}catch(e){if(window.diagErr&&!window.__ld){window.__ld=1;diagErr(e)}}requestAnimationFrame(loop)}
 
 function sw(){ci=(ci+1)%inv.length;rl=0;rit=null;setW();updateHUD()}
 function look(dx,dy){P.yaw-=dx*.0055*CFG.sens;P.pitch-=dy*.0055*CFG.sens}
@@ -933,7 +954,7 @@ buildLobby=function(){lb=new THREE.Scene();lb.background=new THREE.Color(0x120a3
 lobLoop=function(t){if(run)return;const o=D('sc-cust').classList.contains('show')||D('sc-set').classList.contains('show')?1.3:0;
  if(lch)lch.rotation.y=lobRot+Math.sin(t/1400)*.35;if(lb.userData.pts)lb.userData.pts.rotation.y=t/9000;
  lcam.aspect=innerWidth/innerHeight;lcam.updateProjectionMatrix();lcam.position.set(o,1.3,5.6);lcam.lookAt(o,.95,0);ren.render(lb,lcam);requestAnimationFrame(lobLoop)};
-const s0=start;start=function(){T0=performance.now();s0();ap();sv();music('game')};
+const s0=start;start=function(){T0=performance.now();s0();ap();sv();music('game');if(window.diagWatch)diagWatch()};
 const ai0=audioInit;audioInit=function(){ai0();ap()};
 const rar=d=>d<20?'#9aa3ad':d<30?'#5fd35f':d<50?'#3fa7ff':d<90?'#b45cff':'#ffb92e',mx=D('mm').getContext('2d');
 function mini(){const c=mx,W=104,k=W/110,X=x=>(x+55)*k;c.clearRect(0,0,W,W);c.fillStyle='#150b3acc';c.fillRect(0,0,W,W);c.fillStyle='#ffffff38';for(const b of buildings)c.fillRect(X(b.x-b.w/2),X(b.z-b.d/2),b.w*k,b.d*k);
