@@ -1,6 +1,13 @@
-// Service worker : le jeu fonctionne hors ligne après la première visite. La version change à chaque publication.
-const V='ar-20261128230208',FILES=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./icon-maskable-512.png'];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()))});
+const V='ar-v4-ducz-20261129',FILES=[
+  './','./index.html','./manifest.webmanifest',
+  './icon-192.png','./icon-512.png','./icon-maskable-512.png',
+  './GLTFLoader.js','./SkeletonUtils.js','./char-anim.js',
+  './models/Male/Swat.glb','./models/Male/Punk.glb',
+  './models/Male/Casual_Hoodie.glb','./models/Male/Worker.glb',
+  './models/Female/Soldier.glb','./models/Female/Punk.glb',
+  './models/decor/city-kit.glb'
+];
+self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()).catch(err=>console.warn(err)))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;
  e.respondWith(caches.match(e.request,{ignoreSearch:true}).then(r=>r||fetch(e.request).then(res=>{if(res&&res.ok&&new URL(e.request.url).origin===location.origin){const c=res.clone();caches.open(V).then(k=>k.put(e.request,c))}return res}).catch(()=>caches.match('./index.html'))))});
