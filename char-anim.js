@@ -1,6 +1,9 @@
 /**
- * Persos Ducz + armes + décor
- * PRIORITÉ : diagnostic si GLB ne chargent pas (file:// = bloqué)
+ * Fix priorité :
+ * - Lobby : toujours le GLB (pas de cube au personnaliser)
+ * - Couleur : teinte le GLB au lieu de rebuild mkC
+ * - Partie : joueur = GLB, supprimer le "sosie" au centre
+ * - Animations sur le vrai perso, pas sur la statue
  */
 (function () {
   const MODELS = {
@@ -16,35 +19,37 @@
   };
 
   const GRIP = {
-    Pistolet: { bone: ['Wrist.R', 'Hand.R'], pos: [0, 0.02, 0.04], rot: [-1.57, 0, 1.57], scale: 1.1 },
-    Pompe: { bone: ['Wrist.R', 'Hand.R'], pos: [0.02, 0.03, 0.08], rot: [-1.57, 0.15, 1.57], scale: 1.0 },
-    Fusil: { bone: ['Wrist.R', 'Hand.R'], pos: [0.02, 0.02, 0.1], rot: [-1.57, 0.1, 1.57], scale: 1.0 },
-    Sniper: { bone: ['Wrist.R', 'Hand.R'], pos: [0.02, 0.03, 0.12], rot: [-1.57, 0.05, 1.57], scale: 1.05 },
+    Pistolet: { bone: ['Wrist.R', 'Hand.R'], pos: [0, 0.02, 0.04], rot: [-1.57, 0, 1.57], scale: 1.05 },
+    Pompe: { bone: ['Wrist.R', 'Hand.R'], pos: [0.02, 0.03, 0.08], rot: [-1.57, 0.15, 1.57], scale: 1 },
+    Fusil: { bone: ['Wrist.R', 'Hand.R'], pos: [0.02, 0.02, 0.1], rot: [-1.57, 0.1, 1.57], scale: 1 },
+    Sniper: { bone: ['Wrist.R', 'Hand.R'], pos: [0.02, 0.03, 0.12], rot: [-1.57, 0.05, 1.57], scale: 1 },
     Roquette: { bone: ['Wrist.R', 'Hand.R'], pos: [0.04, 0.05, 0.1], rot: [-1.57, 0.2, 1.57], scale: 0.95 },
-    Couteau: { bone: ['Wrist.R', 'Hand.R'], pos: [0, 0.02, 0.05], rot: [-1.57, 0, 1.57], scale: 1.2 }
+    Couteau: { bone: ['Wrist.R', 'Hand.R'], pos: [0, 0.02, 0.05], rot: [-1.57, 0, 1.57], scale: 1.15 }
   };
 
-  function banner(msg, isErr) {
+  function banner(msg, err) {
     let el = document.getElementById('charDiag');
     if (!el) {
       el = document.createElement('div');
       el.id = 'charDiag';
       el.style.cssText =
-        'position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;padding:12px 14px;font:13px/1.4 system-ui,sans-serif;border-radius:10px;max-height:40vh;overflow:auto;pointer-events:none';
+        'position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;padding:10px 12px;font:12px/1.35 system-ui;border-radius:10px;pointer-events:none';
       document.body.appendChild(el);
     }
-    el.style.background = isErr ? 'rgba(120,20,40,.92)' : 'rgba(20,40,80,.9)';
+    el.style.background = err ? 'rgba(120,20,40,.92)' : 'rgba(20,50,90,.9)';
     el.style.color = '#fff';
     el.textContent = msg;
-  }
-
-  function isFileProtocol() {
-    return location.protocol === 'file:';
   }
 
   function safeClone(src) {
     if (THREE.SkeletonUtils && THREE.SkeletonUtils.clone) return THREE.SkeletonUtils.clone(src);
     return src.clone(true);
+  }
+
+  function removeObj(o) {
+    if (!o) return;
+    if (o.parent) o.parent.remove(o);
+    else if (typeof scene !== 'undefined' && scene) scene.remove(o);
   }
 
   function findBone(root, names) {
@@ -59,23 +64,44 @@
       root.traverse(function (o) {
         if (found || !o.isBone) return;
         const n = o.name.toLowerCase();
-        if ((n.indexOf('wrist') >= 0 || n.indexOf('hand') >= 0) && (n.indexOf('r') >= 0 || n.indexOf('right') >= 0)) found = o;
+        if ((n.indexOf('wrist') >= 0 || n.indexOf('hand') >= 0) && n.indexOf('r') >= 0) found = o;
       });
     }
     return found;
   }
 
-  function removeObj(o) {
-    if (!o) return;
-    if (o.parent) o.parent.remove(o);
-    else if (typeof scene !== 'undefined' && scene) scene.remove(o);
+  function tintCharacter(root, colorHex) {
+    if (!root || colorHex == null) return;
+    const target = new THREE.Color(colorHex);
+    root.traverse(function (o) {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach(function (m) {
+        if (!m || !m.color) return;
+        const name = (m.name || o.name || '').toLowerCase();
+        // ne pas recolorer peau / yeux / metal sombre
+        if (name.indexOf('skin') >= 0 || name.indexOf('eye') >= 0 || name.indexOf('hair') >= 0) return;
+        // teinte légère sur vêtements
+        const c = m.color;
+        const lum = c.r * 0.2 + c.g * 0.2 + c.b * 0.2;
+        if (lum > 0.05) {
+          m.color.copy(c).lerp(target, 0.55);
+        }
+      });
+    });
+  }
+
+  function isCubeChar(obj) {
+    if (!obj) return false;
+    if (obj.userData && obj.userData.charGLB) return false;
+    if (obj.userData && obj.userData.k1) return true; // pose system
+    return false;
   }
 
   const CharAnim = {
     ready: false,
     loading: false,
     cache: {},
-    fails: 0,
 
     loadAll(done) {
       if (this.ready) {
@@ -83,24 +109,16 @@
         return;
       }
       if (this.loading) return;
-
-      if (isFileProtocol()) {
-        banner(
-          'BLOCAGE : tu as ouvert index.html en double-clic (file://). Les modèles 3D (.glb) sont INTERDITS par le navigateur. Lance un serveur local : dans le dossier site, tape  python -m http.server 8080  puis ouvre http://localhost:8080',
-          true
-        );
-        console.error('[CharAnim] file:// — GLB bloqués');
+      if (location.protocol === 'file:') {
+        banner('Ouvre via http://127.0.0.1:8080 (pas en double-clic)', true);
         return;
       }
-
-      if (typeof THREE === 'undefined' || !THREE.GLTFLoader) {
-        banner('GLTFLoader absent — vérifie que GLTFLoader.js est bien à côté de index.html', true);
+      if (!THREE.GLTFLoader) {
+        banner('GLTFLoader manquant', true);
         return;
       }
-
       this.loading = true;
-      banner('Chargement des personnages 3D…', false);
-
+      banner('Chargement personnages…');
       const urls = Array.from(new Set([MODELS.player, MODELS.lobby, MODELS.botAlly].concat(MODELS.botEnemy)));
       const loader = new THREE.GLTFLoader();
       const self = this;
@@ -134,36 +152,25 @@
             root.updateMatrixWorld(true);
             self.cache[url] = { template: root, clips: clips };
             ok++;
-            console.log('[CharAnim] OK', url);
-            if (--left <= 0) finish();
+            if (--left <= 0) {
+              self.ready = true;
+              self.loading = false;
+              banner('Persos 3D OK (' + ok + '). Vue 3ᵉ + ne pas rester sur les cubes du menu.');
+              if (done) done();
+            }
           },
           undefined,
-          function (err) {
-            self.fails++;
-            console.warn('[CharAnim] ÉCHEC', url, err);
-            if (--left <= 0) finish();
+          function () {
+            if (--left <= 0) {
+              self.loading = false;
+              if (ok) {
+                self.ready = true;
+                if (done) done();
+              } else banner('Échec chargement models/', true);
+            }
           }
         );
       });
-
-      function finish() {
-        self.loading = false;
-        if (ok > 0) {
-          self.ready = true;
-          banner('Persos 3D OK (' + ok + '). Active vue 3ᵉ personne pour voir ton corps.', false);
-          setTimeout(function () {
-            const el = document.getElementById('charDiag');
-            if (el) el.style.opacity = '0.35';
-          }, 5000);
-          if (done) done();
-        } else {
-          banner(
-            'Aucun modèle chargé. Vérifie que le dossier models/Male/ contient Swat.glb etc. et que tu es en http://localhost (pas file://). Échecs: ' +
-              self.fails,
-            true
-          );
-        }
-      }
     },
 
     create(url) {
@@ -192,11 +199,11 @@
       opts = opts || {};
       if (!rig.actions[name]) {
         if (name === 'Idle' && rig.actions.Idle_Neutral) name = 'Idle_Neutral';
-        else if (name === 'Run' && rig.actions.Walk) name = 'Walk';
+        else if (name === 'Run' && !rig.actions.Run && rig.actions.Walk) name = 'Walk';
         else return;
       }
       if (rig.current === name && !opts.force) return;
-      const fade = opts.fade != null ? opts.fade : 0.15;
+      const fade = opts.fade != null ? opts.fade : 0.12;
       const prev = rig.actions[rig.current];
       const next = rig.actions[name];
       if (prev && prev !== next) prev.fadeOut(fade);
@@ -222,7 +229,7 @@
       else this.play(rig, 'Idle');
       const a = rig.actions[rig.current];
       if (a && (rig.current === 'Walk' || rig.current === 'Run' || rig.current === 'Run_Shoot'))
-        a.timeScale = 0.8 + Math.min(1, st.mv || 0) * 0.5;
+        a.timeScale = 0.85 + Math.min(1, st.mv || 0) * 0.45;
       else if (a) a.timeScale = 1;
       rig.mixer.update(dt);
     }
@@ -241,24 +248,23 @@
       weaponMesh.scale.setScalar(g.scale);
     } else {
       rigRoot.add(weaponMesh);
-      weaponMesh.position.set(0.28, 1.1, 0.28);
+      weaponMesh.position.set(0.25, 1.1, 0.3);
       weaponMesh.rotation.set(0, Math.PI, 0);
     }
   }
 
-  /** Armes solides sans « trous » (override mkW) */
   function buildSolidWeapon(cat) {
     const g = new THREE.Group();
-    const mat = function (c) {
+    const M = function (c) {
       return new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide });
     };
     const box = function (w, h, d, x, y, z, c) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M(c));
       m.position.set(x, y, z);
       g.add(m);
     };
     const cyl = function (r, h, x, y, z, c, rx) {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 8), mat(c));
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 10), M(c));
       m.position.set(x, y, z);
       if (rx) m.rotation.x = rx;
       g.add(m);
@@ -268,11 +274,10 @@
       box(0.04, 0.1, 0.08, 0, -0.06, 0.06, 0x1a1a1a);
       cyl(0.012, 0.14, 0, 0.05, -0.14, 0x555, Math.PI / 2);
     } else if (cat === 'Pompe') {
-      // canon + pompe + crosse pleins
       cyl(0.028, 0.55, 0, 0.04, -0.05, 0x3a3a40, Math.PI / 2);
       box(0.06, 0.08, 0.28, 0, 0.02, 0.12, 0x4a4030);
       box(0.05, 0.1, 0.14, 0, -0.02, 0.28, 0x2a2018);
-      box(0.04, 0.05, 0.12, 0, 0.0, -0.28, 0x222);
+      box(0.04, 0.05, 0.12, 0, 0, -0.28, 0x222);
     } else if (cat === 'Fusil') {
       box(0.05, 0.08, 0.45, 0, 0.03, 0, 0x2a2d30);
       cyl(0.015, 0.35, 0, 0.04, -0.35, 0x111, Math.PI / 2);
@@ -281,35 +286,26 @@
       box(0.05, 0.07, 0.55, 0, 0.03, 0, 0x2a2d30);
       cyl(0.012, 0.45, 0, 0.04, -0.4, 0x111, Math.PI / 2);
       box(0.04, 0.05, 0.12, 0, 0.1, 0.05, 0x222);
-      box(0.04, 0.12, 0.08, 0, -0.05, 0.15, 0x1a1a1a);
     } else if (cat === 'Roquette') {
       cyl(0.06, 0.55, 0, 0.05, 0, 0x4a5a3a, Math.PI / 2);
       cyl(0.08, 0.12, 0, 0.05, 0.28, 0x333, Math.PI / 2);
-      box(0.04, 0.1, 0.06, 0, -0.05, 0.05, 0x222);
     } else {
-      // couteau
       box(0.03, 0.012, 0.22, 0, 0.02, -0.05, 0xb8bec4);
-      box(0.035, 0.04, 0.08, 0, 0.0, 0.08, 0x3a2a1a);
+      box(0.035, 0.04, 0.08, 0, 0, 0.08, 0x3a2a1a);
     }
-    g.traverse(function (o) {
-      if (o.isMesh) o.castShadow = true;
-    });
     return g;
   }
 
   function patchWeapons() {
-    if (window.__wepSolid) return;
-    window.__wepSolid = true;
-
+    if (window.__wepV6) return;
+    window.__wepV6 = true;
     window.mkW = function (i) {
       let cat = 'Fusil';
       try {
         if (typeof WD !== 'undefined' && WD[i]) cat = WD[i].cat;
-        else if (typeof catOf === 'function') cat = catOf(i);
       } catch (e) {}
       return buildSolidWeapon(cat);
     };
-
     window.holdW = function (c, id) {
       const w = mkW(id);
       const cat = typeof WD !== 'undefined' && WD[id] ? WD[id].cat : 'Fusil';
@@ -317,44 +313,102 @@
       else {
         w.position.set(0.22, 1.15, 0.35);
         w.rotation.set(0, Math.PI, 0);
-        c.add(w);
+        if (c) c.add(w);
       }
       return w;
     };
+  }
 
-    if (typeof setW === 'function') {
-      const setW0 = setW;
-      window.setW = function () {
-        setW0();
-        if (window.pm && window.pm.userData && window.pm.userData.charGLB && window.pmw) {
-          const id = inv && inv[ci] ? inv[ci].w : CFG.kn;
-          const cat = WD[id] ? WD[id].cat : 'Fusil';
-          attachWeapon(window.pm, window.pmw, cat);
+  /** Lobby : remplacer buildLobby pour finir avec un GLB */
+  function installLobbyGLB() {
+    if (!CharAnim.ready) return;
+    if (typeof buildLobby !== 'function') return;
+
+    if (!window.__buildLobby0) window.__buildLobby0 = buildLobby;
+
+    window.buildLobby = function () {
+      window.__buildLobby0();
+      // après le cube mkC, on le remplace par GLB
+      setTimeout(function () {
+        replaceLobbyChar();
+      }, 0);
+    };
+
+    replaceLobbyChar();
+  }
+
+  function replaceLobbyChar() {
+    if (!CharAnim.ready || typeof lb === 'undefined' || !lb) return;
+    const rig = CharAnim.create(MODELS.lobby);
+    if (!rig) return;
+    if (typeof lch !== 'undefined' && lch) removeObj(lch);
+    window.lch = rig.root;
+    window._lobbyRig = rig;
+    lb.add(rig.root);
+    if (typeof CFG !== 'undefined') tintCharacter(rig.root, CFG.col);
+    try {
+      const wid = typeof CFG !== 'undefined' ? CFG.w0 : 0;
+      if (typeof holdW === 'function') {
+        const w = holdW(rig.root, wid);
+        window._lobbyW = w;
+      }
+    } catch (e) {}
+    CharAnim.play(rig, 'Idle');
+    // animation idle visible
+    if (!window.__lobbyAnimLoop) {
+      window.__lobbyAnimLoop = true;
+      const spin = function () {
+        if (window._lobbyRig && (!window.run || window.phase === 'menu')) {
+          window._lobbyRig.mixer.update(0.016);
         }
+        requestAnimationFrame(spin);
       };
+      requestAnimationFrame(spin);
     }
+  }
+
+  /** Quand on change couleur, retinte au lieu de garder le cube */
+  function watchColor() {
+    if (window.__colorWatch) return;
+    window.__colorWatch = true;
+    let last = typeof CFG !== 'undefined' ? CFG.col : null;
+    setInterval(function () {
+      if (typeof CFG === 'undefined') return;
+      if (CFG.col !== last) {
+        last = CFG.col;
+        if (window._lobbyRig) tintCharacter(window._lobbyRig.root, CFG.col);
+        if (window._playerRig) tintCharacter(window._playerRig.root, CFG.col);
+        // si buildLobby a remis un cube, le virer
+        if (typeof lch !== 'undefined' && lch && isCubeChar(lch)) replaceLobbyChar();
+      }
+    }, 200);
   }
 
   function swapPlayer() {
     if (!CharAnim.ready || typeof scene === 'undefined') return;
     const rig = CharAnim.create(MODELS.player);
     if (!rig) return;
+
+    // retirer TOUS les cubes / anciens joueurs
     if (window.pm) removeObj(window.pm);
     if (window._playerRig && window._playerRig.root) removeObj(window._playerRig.root);
+
     window.pm = rig.root;
     window._playerRig = rig;
     scene.add(rig.root);
     pm.visible = typeof CFG !== 'undefined' ? !!CFG.tp : true;
     pm.userData.k1 = null;
+    if (typeof CFG !== 'undefined') tintCharacter(rig.root, CFG.col);
     try {
       if (typeof setW === 'function') setW();
     } catch (e) {}
+    purgeSceneClones();
   }
 
   function swapBots() {
     if (!CharAnim.ready || typeof bots === 'undefined') return;
     bots.forEach(function (b, i) {
-      if (b._rig && b.m === b._rig.root) return;
+      if (b._rig && b.m === b._rig.root && b.m.userData.charGLB) return;
       const ally = typeof MODE !== 'undefined' && MODE && b.team === 0;
       const url = ally ? MODELS.botAlly : MODELS.botEnemy[i % MODELS.botEnemy.length];
       const rig = CharAnim.create(url);
@@ -368,30 +422,81 @@
     });
   }
 
-  function swapLobby() {
-    if (!CharAnim.ready || typeof lb === 'undefined' || !lb) return;
-    const rig = CharAnim.create(MODELS.lobby);
-    if (!rig) return;
-    if (typeof lch !== 'undefined' && lch) removeObj(lch);
-    window.lch = rig.root;
-    window._lobbyRig = rig;
-    lb.add(rig.root);
-    CharAnim.play(rig, 'Idle');
+  /** Supprime GLB orphelins (statue centre) et cubes joueur en double */
+  function purgeSceneClones() {
+    if (typeof scene === 'undefined' || !scene) return;
+    const keep = {};
+    if (window._playerRig) keep[window._playerRig.root.uuid] = true;
+    if (typeof bots !== 'undefined') {
+      bots.forEach(function (b) {
+        if (b.m) keep[b.m.uuid] = true;
+      });
+    }
+    const rm = [];
+    scene.children.forEach(function (c) {
+      if (c.userData && c.userData.charGLB && !keep[c.uuid]) rm.push(c);
+      // cube avec k1 qui n'est pas un bot
+      if (c.userData && c.userData.k1 && !keep[c.uuid] && c !== window.pm) rm.push(c);
+    });
+    rm.forEach(removeObj);
+
+    // si pm est encore un cube alors qu'on a un rig, forcer
+    if (window.pm && isCubeChar(window.pm) && CharAnim.ready) {
+      removeObj(window.pm);
+      if (window._playerRig) {
+        window.pm = window._playerRig.root;
+        if (!window.pm.parent) scene.add(window.pm);
+      }
+    }
+  }
+
+  function patchStart() {
+    if (typeof start !== 'function') return;
+    if (window.__startV6) return;
+    window.__startV6 = true;
+    const s0 = start;
+    window.start = function () {
+      s0.apply(this, arguments);
+      [50, 200, 600, 1500, 3000].forEach(function (ms) {
+        setTimeout(function () {
+          if (!CharAnim.ready) return;
+          swapPlayer();
+          swapBots();
+          purgeSceneClones();
+        }, ms);
+      });
+    };
   }
 
   function patchTick() {
-    if (window.__charTickV5) return;
-    window.__charTickV5 = true;
+    if (window.__tickV6) return;
+    window.__tickV6 = true;
     const prev = window.animTick;
     window.animTick = function (dt) {
+      // ne pas laisser pose() animer un cube si on a un GLB
       if (typeof prev === 'function') {
         try {
           prev(dt);
         } catch (e) {}
       }
       if (!CharAnim.ready) return;
-      if (window._lobbyRig && (!window.run || window.phase === 'menu')) window._lobbyRig.mixer.update(dt);
-      if (window._playerRig && window.pm === window._playerRig.root && typeof P !== 'undefined' && P) {
+
+      // Lobby
+      if (window._lobbyRig && (!window.run || !run)) {
+        window._lobbyRig.mixer.update(dt);
+        if (window.lch && window.lch === window._lobbyRig.root && typeof lobRot === 'number') {
+          // lobLoop gère déjà rotation ; on assure idle
+        }
+      }
+
+      // Joueur GLB uniquement
+      if (window._playerRig && typeof P !== 'undefined' && P) {
+        if (window.pm !== window._playerRig.root) {
+          // resync
+          if (window.pm && isCubeChar(window.pm)) removeObj(window.pm);
+          window.pm = window._playerRig.root;
+          if (!pm.parent && scene) scene.add(pm);
+        }
         const mv = Math.hypot(typeof jx === 'number' ? jx : 0, typeof jy === 'number' ? jy : 0);
         const air =
           typeof phase !== 'undefined' &&
@@ -412,8 +517,10 @@
         );
         pm.position.set(P.x, P.y, P.z);
         pm.rotation.set(0, P.yaw + Math.PI, 0);
-        if (pm.userData) pm.userData.k1 = null;
+        pm.userData.k1 = null;
+        pm.visible = typeof CFG !== 'undefined' ? !!CFG.tp || phase === 'drop' : true;
       }
+
       if (typeof bots !== 'undefined') {
         bots.forEach(function (b) {
           if (!b._rig || b.m !== b._rig.root) return;
@@ -422,40 +529,31 @@
           b.m.position.set(b.x, b.y || 0, b.z);
           if (b.yaw != null) b.m.rotation.y = b.yaw + Math.PI;
           else if (b.tg && P) b.m.rotation.y = Math.atan2(P.x - b.x, P.z - b.z) + Math.PI;
-          if (b.m.userData) b.m.userData.k1 = null;
         });
       }
-    };
-  }
 
-  function patchStart() {
-    if (window.__charStartV5 || typeof start !== 'function') return;
-    window.__charStartV5 = true;
-    const s0 = start;
-    window.start = function () {
-      s0.apply(this, arguments);
-      [150, 500, 1200, 2500].forEach(function (ms) {
-        setTimeout(function () {
-          if (!CharAnim.ready) return;
-          swapPlayer();
-          swapBots();
-        }, ms);
-      });
+      if (Math.random() < 0.05) purgeSceneClones();
     };
   }
 
   function boot() {
     if (typeof THREE === 'undefined' || !THREE.GLTFLoader) {
-      setTimeout(boot, 300);
+      setTimeout(boot, 250);
       return;
     }
     patchWeapons();
     patchTick();
     patchStart();
     CharAnim.loadAll(function () {
-      swapLobby();
+      installLobbyGLB();
+      watchColor();
       patchStart();
-      patchWeapons();
+      // forcer un rebuild lobby propre
+      if (typeof buildLobby === 'function') {
+        try {
+          buildLobby();
+        } catch (e) {}
+      } else replaceLobbyChar();
     });
   }
 
