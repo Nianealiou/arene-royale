@@ -1,4 +1,4 @@
-const V='ar-v4-ducz-20261129',FILES=[
+const V='ar-v5-characters-fix-20261129',FILES=[
   './','./index.html','./manifest.webmanifest',
   './icon-192.png','./icon-512.png','./icon-maskable-512.png',
   './GLTFLoader.js','./SkeletonUtils.js','./char-anim.js',

@@ -319,48 +319,39 @@
     };
   }
 
-  /** Lobby : remplacer buildLobby pour finir avec un GLB */
+  /** Lobby : remplacer le personnage procédural par un GLB, sans conserver de doublon. */
   function installLobbyGLB() {
-    if (!CharAnim.ready) return;
-    if (typeof buildLobby !== 'function') return;
-
+    if (!CharAnim.ready || typeof buildLobby !== 'function') return;
     if (!window.__buildLobby0) window.__buildLobby0 = buildLobby;
-
     window.buildLobby = function () {
-      window.__buildLobby0();
-      // après le cube mkC, on le remplace par GLB
-      setTimeout(function () {
-        replaceLobbyChar();
-      }, 0);
+      window.__buildLobby0.apply(this, arguments);
+      replaceLobbyChar();
     };
-
     replaceLobbyChar();
   }
 
   function replaceLobbyChar() {
     if (!CharAnim.ready || typeof lb === 'undefined' || !lb) return;
+    if (window._lobbyRig && window._lobbyRig.root) removeObj(window._lobbyRig.root);
+    if (typeof lch !== 'undefined' && lch) removeObj(lch);
     const rig = CharAnim.create(MODELS.lobby);
     if (!rig) return;
-    if (typeof lch !== 'undefined' && lch) removeObj(lch);
+    // lch est une liaison lexicale globale (let lch), pas window.lch uniquement.
+    lch = rig.root;
     window.lch = rig.root;
     window._lobbyRig = rig;
     lb.add(rig.root);
     if (typeof CFG !== 'undefined') tintCharacter(rig.root, CFG.col);
     try {
       const wid = typeof CFG !== 'undefined' ? CFG.w0 : 0;
-      if (typeof holdW === 'function') {
-        const w = holdW(rig.root, wid);
-        window._lobbyW = w;
-      }
+      if (typeof holdW === 'function') window._lobbyW = holdW(rig.root, wid);
     } catch (e) {}
     CharAnim.play(rig, 'Idle');
-    // animation idle visible
     if (!window.__lobbyAnimLoop) {
       window.__lobbyAnimLoop = true;
       const spin = function () {
-        if (window._lobbyRig && (!window.run || window.phase === 'menu')) {
+        if (window._lobbyRig && (!window.run || window.phase === 'menu'))
           window._lobbyRig.mixer.update(0.016);
-        }
         requestAnimationFrame(spin);
       };
       requestAnimationFrame(spin);
@@ -385,41 +376,50 @@
   }
 
   function swapPlayer() {
-    if (!CharAnim.ready || typeof scene === 'undefined') return;
+    if (!CharAnim.ready || typeof scene === 'undefined' || !scene) return;
+    if (window._playerRig && window._playerRig.root && window._playerRig.root.parent === scene) {
+      window.pm = window._playerRig.root;
+      return;
+    }
     const rig = CharAnim.create(MODELS.player);
     if (!rig) return;
-
-    // retirer TOUS les cubes / anciens joueurs
     if (window.pm) removeObj(window.pm);
     if (window._playerRig && window._playerRig.root) removeObj(window._playerRig.root);
-
     window.pm = rig.root;
     window._playerRig = rig;
     scene.add(rig.root);
-    pm.visible = typeof CFG !== 'undefined' ? !!CFG.tp : true;
-    pm.userData.k1 = null;
+    rig.root.visible = typeof CFG !== 'undefined' ? !!CFG.tp : true;
+    rig.root.userData.k1 = null;
     if (typeof CFG !== 'undefined') tintCharacter(rig.root, CFG.col);
-    try {
-      if (typeof setW === 'function') setW();
-    } catch (e) {}
-    purgeSceneClones();
+    try { if (typeof setW === 'function') setW(); } catch (e) {}
   }
 
+  function swapOneBot(b, i) {
+    if (!b || !scene || (b._rig && b.m === b._rig.root)) return;
+    const ally = typeof MODE !== 'undefined' && MODE && b.team === 0;
+    const url = ally ? MODELS.botAlly : MODELS.botEnemy[i % MODELS.botEnemy.length];
+    const rig = CharAnim.create(url);
+    if (!rig) return;
+    const old = b.m;
+    const oldVisible = old ? old.visible : true;
+    if (old && old.position) rig.root.position.copy(old.position);
+    if (old && old.rotation) rig.root.rotation.copy(old.rotation);
+    removeObj(old);
+    b.m = rig.root;
+    b._rig = rig;
+    b.m.userData.k1 = null;
+    b.m.visible = oldVisible;
+    scene.add(b.m);
+    if (b.pl !== 'in') b.m.position.set(b.x || 0, b.y || 0, b.z || 0);
+  }
+
+  // botsBoard() déplace les bots de bots[] vers PB[] avant le début du vol.
   function swapBots() {
-    if (!CharAnim.ready || typeof bots === 'undefined') return;
-    bots.forEach(function (b, i) {
-      if (b._rig && b.m === b._rig.root && b.m.userData.charGLB) return;
-      const ally = typeof MODE !== 'undefined' && MODE && b.team === 0;
-      const url = ally ? MODELS.botAlly : MODELS.botEnemy[i % MODELS.botEnemy.length];
-      const rig = CharAnim.create(url);
-      if (!rig) return;
-      if (b.m) removeObj(b.m);
-      b.m = rig.root;
-      b._rig = rig;
-      b.m.userData.k1 = null;
-      scene.add(b.m);
-      b.m.position.set(b.x, b.y || 0, b.z);
-    });
+    if (!CharAnim.ready || typeof bots === 'undefined' || !scene) return;
+    let i = 0;
+    bots.forEach(function (b) { swapOneBot(b, i++); });
+    const airborne = window.PB || [];
+    airborne.forEach(function (b) { swapOneBot(b, i++); });
   }
 
   /** Supprime GLB orphelins (statue centre) et cubes joueur en double */
@@ -427,11 +427,8 @@
     if (typeof scene === 'undefined' || !scene) return;
     const keep = {};
     if (window._playerRig) keep[window._playerRig.root.uuid] = true;
-    if (typeof bots !== 'undefined') {
-      bots.forEach(function (b) {
-        if (b.m) keep[b.m.uuid] = true;
-      });
-    }
+    if (typeof bots !== 'undefined') bots.forEach(function (b) { if (b.m) keep[b.m.uuid] = true; });
+    (window.PB || []).forEach(function (b) { if (b.m) keep[b.m.uuid] = true; });
     const rm = [];
     scene.children.forEach(function (c) {
       if (c.userData && c.userData.charGLB && !keep[c.uuid]) rm.push(c);
@@ -450,21 +447,24 @@
     }
   }
 
+  let gameStarted = false;
+  function ensureGameCharacters() {
+    if (!gameStarted || !CharAnim.ready || typeof scene === 'undefined' || !scene) return;
+    swapPlayer();
+    swapBots();
+    purgeSceneClones();
+  }
+
   function patchStart() {
-    if (typeof start !== 'function') return;
-    if (window.__startV6) return;
+    if (typeof start !== 'function' || window.__startV6) return;
     window.__startV6 = true;
     const s0 = start;
     window.start = function () {
-      s0.apply(this, arguments);
-      [50, 200, 600, 1500, 3000].forEach(function (ms) {
-        setTimeout(function () {
-          if (!CharAnim.ready) return;
-          swapPlayer();
-          swapBots();
-          purgeSceneClones();
-        }, ms);
-      });
+      const result = s0.apply(this, arguments);
+      gameStarted = true;
+      // botsBoard() a déjà déplacé les bots dans PB à la sortie de start().
+      setTimeout(ensureGameCharacters, 0);
+      return result;
     };
   }
 
@@ -473,64 +473,59 @@
     window.__tickV6 = true;
     const prev = window.animTick;
     window.animTick = function (dt) {
-      // ne pas laisser pose() animer un cube si on a un GLB
       if (typeof prev === 'function') {
-        try {
-          prev(dt);
-        } catch (e) {}
+        try { prev(dt); } catch (e) {}
       }
       if (!CharAnim.ready) return;
 
-      // Lobby
-      if (window._lobbyRig && (!window.run || !run)) {
-        window._lobbyRig.mixer.update(dt);
-        if (window.lch && window.lch === window._lobbyRig.root && typeof lobRot === 'number') {
-          // lobLoop gère déjà rotation ; on assure idle
-        }
+      // Le menu possède sa propre boucle d'animation du personnage de lobby.
+      if (window._lobbyRig && (!window.run || !run) && typeof lb !== 'undefined' && lb) {
+        // lch est la référence réellement utilisée par lobLoop().
+        if (typeof lch !== 'undefined' && lch !== window._lobbyRig.root) lch = window._lobbyRig.root;
       }
 
-      // Joueur GLB uniquement
       if (window._playerRig && typeof P !== 'undefined' && P) {
         if (window.pm !== window._playerRig.root) {
-          // resync
           if (window.pm && isCubeChar(window.pm)) removeObj(window.pm);
           window.pm = window._playerRig.root;
           if (!pm.parent && scene) scene.add(pm);
         }
-        const mv = Math.hypot(typeof jx === 'number' ? jx : 0, typeof jy === 'number' ? jy : 0);
-        const air =
-          typeof phase !== 'undefined' &&
-          phase === 'play' &&
-          typeof groundAt === 'function' &&
-          P.y > groundAt(P.x, P.z, P.y) + 0.12;
-        CharAnim.applyState(
-          window._playerRig,
-          {
-            mv: mv,
-            air: air,
-            slide: typeof sliding !== 'undefined' && sliding,
-            dead: P.hp <= 0,
-            shoot: typeof fh !== 'undefined' && fh,
-            aim: typeof aiming !== 'undefined' && aiming
-          },
-          dt
-        );
-        pm.position.set(P.x, P.y, P.z);
-        pm.rotation.set(0, P.yaw + Math.PI, 0);
+        const mv = Math.min(1, Math.hypot(typeof jx === 'number' ? jx : 0, typeof jy === 'number' ? jy : 0));
+        const inPlane = typeof phase !== 'undefined' && phase === 'plane';
+        const air = typeof phase !== 'undefined' &&
+          (phase === 'drop' || (phase === 'play' && typeof groundAt === 'function' && P.y > groundAt(P.x, P.z, P.y) + 0.12));
+        CharAnim.applyState(window._playerRig, {
+          mv: inPlane ? mv : mv,
+          air: air,
+          slide: typeof sliding !== 'undefined' && sliding,
+          dead: P.hp <= 0,
+          shoot: !inPlane && typeof fh !== 'undefined' && fh,
+          aim: !inPlane && typeof aiming !== 'undefined' && aiming
+        }, dt);
+        // planeTick() calcule une position monde depuis l'avion. Ne jamais l'écraser
+        // avec P.x/P.z, qui restent les coordonnées de départ pendant cette phase.
+        if (!inPlane) {
+          pm.position.set(P.x, P.y, P.z);
+          pm.rotation.set(0, P.yaw + Math.PI, 0);
+        }
         pm.userData.k1 = null;
-        pm.visible = typeof CFG !== 'undefined' ? !!CFG.tp || phase === 'drop' : true;
+        pm.visible = inPlane || (typeof CFG !== 'undefined' ? !!CFG.tp || phase === 'drop' : true);
       }
 
-      if (typeof bots !== 'undefined') {
-        bots.forEach(function (b) {
-          if (!b._rig || b.m !== b._rig.root) return;
-          const sp = b._v != null ? Math.min(1, b._v / 4.5) : 0;
-          CharAnim.applyState(b._rig, { mv: sp, dead: b.hp <= 0, shoot: !!b.mz }, dt);
-          b.m.position.set(b.x, b.y || 0, b.z);
+      function animateBot(b, inAircraft) {
+        if (!b || !b._rig || b.m !== b._rig.root) return;
+        const sp = b.pl === 'in' ? (b.wt > 0 ? 0.25 : 0.45) :
+          (b._v != null ? Math.min(1, b._v / 4.5) : (b.pl === 'fall' || b.pl === 'open' ? 0 : 0));
+        CharAnim.applyState(b._rig, { mv: sp, air: b.pl === 'fall' || b.pl === 'open', dead: b.hp <= 0, shoot: !!b.mz }, dt);
+        // Dans l'avion, planeBotStep() vient de positionner le rig : conserver cette position.
+        if (!inAircraft) {
+          b.m.position.set(b.x || 0, b.y || 0, b.z || 0);
           if (b.yaw != null) b.m.rotation.y = b.yaw + Math.PI;
           else if (b.tg && P) b.m.rotation.y = Math.atan2(P.x - b.x, P.z - b.z) + Math.PI;
-        });
+        }
       }
+      if (typeof bots !== 'undefined') bots.forEach(function (b) { animateBot(b, false); });
+      (window.PB || []).forEach(function (b) { animateBot(b, b.pl === 'in'); });
 
       if (Math.random() < 0.05) purgeSceneClones();
     };
@@ -548,6 +543,7 @@
       installLobbyGLB();
       watchColor();
       patchStart();
+      ensureGameCharacters();
       // forcer un rebuild lobby propre
       if (typeof buildLobby === 'function') {
         try {
