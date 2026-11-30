@@ -1,11 +1,16 @@
-const V='ar-v5-characters-fix-20261129',FILES=[
+const V='ar-v6-packs-3d-20261129',FILES=[
   './','./index.html','./manifest.webmanifest',
   './icon-192.png','./icon-512.png','./icon-maskable-512.png',
-  './GLTFLoader.js','./SkeletonUtils.js','./char-anim.js',
+  './GLTFLoader.js','./SkeletonUtils.js','./char-anim.js','./assets-v7.js',
   './models/Male/Swat.glb','./models/Male/Punk.glb',
   './models/Male/Casual_Hoodie.glb','./models/Male/Worker.glb',
   './models/Female/Soldier.glb','./models/Female/Punk.glb',
-  './models/decor/city-kit.glb'
+  './models/decor/city-kit.glb',
+  './models/weapons/compact_polymer_pistol_low.glb','./models/weapons/wood_furniture_assault_rifle_low.glb',
+  './models/vehicles/cargo-freighter-b4377e.glb',
+  './audio/military/ogg/guns/pistol_9mm_shot_01.ogg','./audio/military/ogg/guns/assault_rifle_shot_01.ogg',
+  './audio/military/ogg/guns/assault_rifle_reload_01.ogg','./audio/military/ogg/guns/shotgun_pump_shot_01.ogg',
+  './audio/military/ogg/explosions/grenade_throw_bounce_01.ogg','./audio/military/ogg/explosions/grenade_explosion_01.ogg'
 ];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()).catch(err=>console.warn(err)))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});

@@ -20,9 +20,11 @@
 
   const GRIP = {
     Pistolet: { bone: ['Wrist.R', 'Hand.R'], pos: [0, 0.02, 0.04], rot: [-1.57, 0, 1.57], scale: 1.05 },
-    Pompe: { bone: ['Wrist.R', 'Hand.R'], pos: [0.02, 0.03, 0.08], rot: [-1.57, 0.15, 1.57], scale: 1 },
-    Fusil: { bone: ['Wrist.R', 'Hand.R'], pos: [0.02, 0.02, 0.1], rot: [-1.57, 0.1, 1.57], scale: 1 },
-    Sniper: { bone: ['Wrist.R', 'Hand.R'], pos: [0.02, 0.03, 0.12], rot: [-1.57, 0.05, 1.57], scale: 1 },
+    Pompe: { bone: ['Wrist.R', 'Hand.R'], pos: [0.02, 0.025, 0.07], rot: [-1.57, 0.12, 1.57], scale: 0.98 },
+    Mitraillette: { bone: ['Wrist.R', 'Hand.R'], pos: [0.015, 0.025, 0.07], rot: [-1.57, 0.08, 1.57], scale: 0.96 },
+    Mitrailleuse: { bone: ['Wrist.R', 'Hand.R'], pos: [0.035, 0.045, 0.1], rot: [-1.57, 0.12, 1.57], scale: 0.9 },
+    Fusil: { bone: ['Wrist.R', 'Hand.R'], pos: [0.02, 0.02, 0.09], rot: [-1.57, 0.1, 1.57], scale: 0.96 },
+    Sniper: { bone: ['Wrist.R', 'Hand.R'], pos: [0.02, 0.03, 0.11], rot: [-1.57, 0.05, 1.57], scale: 0.9 },
     Roquette: { bone: ['Wrist.R', 'Hand.R'], pos: [0.04, 0.05, 0.1], rot: [-1.57, 0.2, 1.57], scale: 0.95 },
     Couteau: { bone: ['Wrist.R', 'Hand.R'], pos: [0, 0.02, 0.05], rot: [-1.57, 0, 1.57], scale: 1.15 }
   };
@@ -85,7 +87,9 @@
         const c = m.color;
         const lum = c.r * 0.2 + c.g * 0.2 + c.b * 0.2;
         if (lum > 0.05) {
-          m.color.copy(c).lerp(target, 0.55);
+          if (!m.userData) m.userData = {};
+          if (!m.userData.arBaseColor) m.userData.arBaseColor = m.color.clone();
+          m.color.copy(m.userData.arBaseColor).lerp(target, 0.48);
         }
       });
     });
@@ -177,6 +181,10 @@
       const pack = this.cache[url];
       if (!pack) return null;
       const root = safeClone(pack.template);
+      root.traverse(function (o) {
+        if (!o.isMesh || !o.material) return;
+        o.material = Array.isArray(o.material) ? o.material.map(function (m) { return m.clone(); }) : o.material.clone();
+      });
       root.userData.charGLB = true;
       root.userData.isTemplate = false;
       root.userData.k1 = null;
@@ -235,6 +243,27 @@
     }
   };
   window.CharAnim = CharAnim;
+  CharAnim.setModel = function (url) {
+    if (!url || typeof url !== 'string') return false;
+    MODELS.player = url;
+    MODELS.lobby = url;
+    window.AR_SELECTED_CHARACTER = url;
+    if (CharAnim.ready && CharAnim.cache[url]) {
+      if (window._lobbyRig && window._lobbyRig.root) removeObj(window._lobbyRig.root);
+      window._lobbyRig = null;
+      if (typeof lch !== 'undefined' && lch) removeObj(lch);
+      replaceLobbyChar();
+      if (typeof gameStarted !== 'undefined' && gameStarted && typeof scene !== 'undefined' && scene) {
+        if (window._playerRig && window._playerRig.root) removeObj(window._playerRig.root);
+        if (typeof pm !== 'undefined' && pm) removeObj(pm);
+        window._playerRig = null;
+        pm = null;
+        window.pm = null;
+        swapPlayer();
+      }
+    }
+    return true;
+  };
 
   function attachWeapon(rigRoot, weaponMesh, cat) {
     if (!rigRoot || !weaponMesh) return;
@@ -383,8 +412,10 @@
     }
     const rig = CharAnim.create(MODELS.player);
     if (!rig) return;
-    if (window.pm) removeObj(window.pm);
+    if (typeof pm !== 'undefined' && pm) removeObj(pm);
+    if (window.pm && window.pm !== pm) removeObj(window.pm);
     if (window._playerRig && window._playerRig.root) removeObj(window._playerRig.root);
+    pm = rig.root;
     window.pm = rig.root;
     window._playerRig = rig;
     scene.add(rig.root);
@@ -487,7 +518,8 @@
       if (window._playerRig && typeof P !== 'undefined' && P) {
         if (window.pm !== window._playerRig.root) {
           if (window.pm && isCubeChar(window.pm)) removeObj(window.pm);
-          window.pm = window._playerRig.root;
+          pm = window._playerRig.root;
+          window.pm = pm;
           if (!pm.parent && scene) scene.add(pm);
         }
         const mv = Math.min(1, Math.hypot(typeof jx === 'number' ? jx : 0, typeof jy === 'number' ? jy : 0));
