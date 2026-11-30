@@ -1,4 +1,4 @@
-/* Arène Royale V6 — intégration des packs 3D et audio, chargement différé pour Android. */
+/* Arène Royale V6.2 — intégration des packs 3D et audio, chargement différé pour Android. */
 (function () {
   'use strict';
   if (!window.THREE || !THREE.GLTFLoader) return;
@@ -24,10 +24,12 @@
     var f = new THREE.Mesh(new THREE.SphereGeometry(0.045, 7, 5), new THREE.MeshBasicMaterial({ color:0xffd27a, transparent:true, opacity:0.9, blending:THREE.AdditiveBlending }));
     f.position.set(0, 0, -Math.max(0.25, tip * 0.5)); f.visible = false; group.add(f); group.userData.mz = f;
   }
-  function cloneWeapon(template) {
+  function cloneWeapon(template, weaponId) {
     var root = template.clone(true);
     root.rotation.y = -Math.PI / 2; // le pack indique un canon orienté vers -X : conversion vers l'avant -Z du jeu
-    var cat = (typeof WD !== 'undefined' && WD[id]) ? WD[id].cat : 'Fusil';
+    // L'identifiant est toujours local à cette fonction : aucun accès à une variable globale "id".
+    var safeId = Number.isFinite(Number(weaponId)) ? Number(weaponId) : 0;
+    var cat = (typeof WD !== 'undefined' && WD[safeId]) ? WD[safeId].cat : 'Fusil';
     var scales = { Pistolet:0.56, Pompe:0.56, Mitraillette:0.56, Mitrailleuse:0.52, Fusil:0.56, Sniper:0.58, Roquette:0.54 };
     root.scale.setScalar(scales[cat] || 0.56);
     root.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -226,7 +228,9 @@
     });
   }
   function initUI() {
-    installWeaponHooks();
+    // char-anim.js installe d'abord son générateur de secours au même événement DOMContentLoaded.
+    // Décaler notre hook d'un tour garantit qu'on l'enveloppe au lieu de l'écraser ensuite.
+    setTimeout(installWeaponHooks, 0);
     renderCharacterChoices();
     if (window.CharAnim && window.CharAnim.setModel && CFG.charModel) window.CharAnim.setModel(CFG.charModel);
     var swatches = document.getElementById('cs'), wanted = '#' + Number(CFG.col || 0).toString(16).padStart(6, '0');

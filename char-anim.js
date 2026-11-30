@@ -29,20 +29,6 @@
     Couteau: { bone: ['Wrist.R', 'Hand.R'], pos: [0, 0.02, 0.05], rot: [-1.57, 0, 1.57], scale: 1.15 }
   };
 
-  function banner(msg, err) {
-    let el = document.getElementById('charDiag');
-    if (!el) {
-      el = document.createElement('div');
-      el.id = 'charDiag';
-      el.style.cssText =
-        'position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;padding:10px 12px;font:12px/1.35 system-ui;border-radius:10px;pointer-events:none';
-      document.body.appendChild(el);
-    }
-    el.style.background = err ? 'rgba(120,20,40,.92)' : 'rgba(20,50,90,.9)';
-    el.style.color = '#fff';
-    el.textContent = msg;
-  }
-
   function safeClone(src) {
     if (THREE.SkeletonUtils && THREE.SkeletonUtils.clone) return THREE.SkeletonUtils.clone(src);
     return src.clone(true);
@@ -114,15 +100,14 @@
       }
       if (this.loading) return;
       if (location.protocol === 'file:') {
-        banner('Ouvre via http://127.0.0.1:8080 (pas en double-clic)', true);
+        console.warn('[AR] Ouvre le jeu via un serveur HTTP local, pas en double-clic.');
         return;
       }
       if (!THREE.GLTFLoader) {
-        banner('GLTFLoader manquant', true);
+        console.warn('[AR] GLTFLoader manquant.');
         return;
       }
       this.loading = true;
-      banner('Chargement personnages…');
       const urls = Array.from(new Set([MODELS.player, MODELS.lobby, MODELS.botAlly].concat(MODELS.botEnemy)));
       const loader = new THREE.GLTFLoader();
       const self = this;
@@ -159,7 +144,6 @@
             if (--left <= 0) {
               self.ready = true;
               self.loading = false;
-              banner('Persos 3D OK (' + ok + '). Vue 3ᵉ + ne pas rester sur les cubes du menu.');
               if (done) done();
             }
           },
@@ -170,7 +154,7 @@
               if (ok) {
                 self.ready = true;
                 if (done) done();
-              } else banner('Échec chargement models/', true);
+              } else console.warn('[AR] Aucun modèle de personnage n’a pu être chargé.');
             }
           }
         );

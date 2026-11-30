@@ -179,23 +179,7 @@ body.menu-open #hudTop{visibility:hidden}
 
 
 </script>
-<script>
-// Diagnostic : affiche à l'écran les erreurs (JS, WebGL, Three.js) pour comprendre un écran noir. Touche le cadre pour le fermer.
-(function(){
- var log=[],box=null;
- function show(){if(!document.body)return;if(!box){box=document.createElement('div');box.id='diag';box.style.cssText='position:fixed;left:0;right:0;top:0;max-height:55%;overflow:auto;background:#000d;color:#ffb3c6;font:11px/1.35 monospace;padding:6px 8px;z-index:300;white-space:pre-wrap';box.onclick=function(){box.style.display='none'};document.body.appendChild(box)}box.style.display='block';clearTimeout(window.__dh);window.__dh=setTimeout(function(){box.style.display='none'},9000);box.textContent='DIAGNOSTIC (touche pour fermer)\n'+log.slice(-14).join('\n')}
- function add(t){log.push(t);if(log.length>60)log.shift();show()}
- window.diagErr=function(e){add('Erreur : '+(e&&e.message||e)+(e&&e.stack?'\n'+String(e.stack).split('\n').slice(0,3).join('\n'):''))};
- window.addEventListener('error',function(e){add('Erreur JS : '+e.message+' ('+(e.filename||'').split('/').pop()+':'+e.lineno+')')});
- window.addEventListener('unhandledrejection',function(e){add('Promesse rejetée : '+(e.reason&&e.reason.message||e.reason))});
- var ce=console.error,cw=console.warn;
- console.error=function(){add('console.error : '+[].slice.call(arguments).join(' ').slice(0,300));ce.apply(console,arguments)};
- console.warn=function(){var m=[].slice.call(arguments).join(' ');if(/shader|program|WebGL|context/i.test(m))add('WebGL/THREE : '+m.slice(0,300));cw.apply(console,arguments)};
- window.addEventListener('load',function(){try{ren.domElement.addEventListener('webglcontextlost',function(){add('Contexte WebGL perdu (mémoire graphique).')})}catch(e){}});
- window.diagWatch=function(){window.__ld=0;var f0=window.__frames||0;setTimeout(function(){if((window.__frames||0)===f0)add('Aucune image dessinée 4 s après le lancement de la partie.')},4000)};
-})();
-
-</script>
+<!-- Panneau de diagnostic développeur retiré de la version publique. -->
 <script>
 // Données : cartes (MAPS), armes (WD), couleurs, réglages (CFG), état de base.
 
