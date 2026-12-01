@@ -19,14 +19,14 @@
   };
 
   const GRIP = {
-    Pistolet: { bone: ['Wrist.R', 'Hand.R'], pos: [0, 0.02, 0.04], rot: [-1.57, 0, 1.57], scale: 1.05 },
-    Pompe: { bone: ['Wrist.R', 'Hand.R'], pos: [0.02, 0.025, 0.07], rot: [-1.57, 0.12, 1.57], scale: 0.98 },
-    Mitraillette: { bone: ['Wrist.R', 'Hand.R'], pos: [0.015, 0.025, 0.07], rot: [-1.57, 0.08, 1.57], scale: 0.96 },
-    Mitrailleuse: { bone: ['Wrist.R', 'Hand.R'], pos: [0.035, 0.045, 0.1], rot: [-1.57, 0.12, 1.57], scale: 0.9 },
-    Fusil: { bone: ['Wrist.R', 'Hand.R'], pos: [0.02, 0.02, 0.09], rot: [-1.57, 0.1, 1.57], scale: 0.96 },
-    Sniper: { bone: ['Wrist.R', 'Hand.R'], pos: [0.02, 0.03, 0.11], rot: [-1.57, 0.05, 1.57], scale: 0.9 },
-    Roquette: { bone: ['Wrist.R', 'Hand.R'], pos: [0.04, 0.05, 0.1], rot: [-1.57, 0.2, 1.57], scale: 0.95 },
-    Couteau: { bone: ['Wrist.R', 'Hand.R'], pos: [0, 0.02, 0.05], rot: [-1.57, 0, 1.57], scale: 1.15 }
+    Pistolet: { bone: ['Wrist.R', 'Hand.R', 'mixamorigRightHand', 'RightHand'], pos: [0.02, 0.03, 0.05], rot: [-Math.PI/2, 0, Math.PI/2], scale: 1.0 },
+    Pompe: { bone: ['Wrist.R', 'Hand.R', 'mixamorigRightHand', 'RightHand'], pos: [0.03, 0.04, 0.08], rot: [-Math.PI/2, 0.1, Math.PI/2], scale: 0.95 },
+    Mitraillette: { bone: ['Wrist.R', 'Hand.R', 'mixamorigRightHand', 'RightHand'], pos: [0.025, 0.035, 0.07], rot: [-Math.PI/2, 0.05, Math.PI/2], scale: 0.95 },
+    Mitrailleuse: { bone: ['Wrist.R', 'Hand.R', 'mixamorigRightHand', 'RightHand'], pos: [0.04, 0.05, 0.1], rot: [-Math.PI/2, 0.1, Math.PI/2], scale: 0.88 },
+    Fusil: { bone: ['Wrist.R', 'Hand.R', 'mixamorigRightHand', 'RightHand'], pos: [0.03, 0.03, 0.09], rot: [-Math.PI/2, 0.08, Math.PI/2], scale: 0.95 },
+    Sniper: { bone: ['Wrist.R', 'Hand.R', 'mixamorigRightHand', 'RightHand'], pos: [0.03, 0.04, 0.12], rot: [-Math.PI/2, 0.05, Math.PI/2], scale: 0.9 },
+    Roquette: { bone: ['Wrist.R', 'Hand.R', 'mixamorigRightHand', 'RightHand'], pos: [0.05, 0.06, 0.1], rot: [-Math.PI/2, 0.15, Math.PI/2], scale: 0.92 },
+    Couteau: { bone: ['Wrist.R', 'Hand.R', 'mixamorigRightHand', 'RightHand'], pos: [0.01, 0.03, 0.04], rot: [-Math.PI/2, 0, Math.PI/2], scale: 1.1 }
   };
 
   function safeClone(src) {
@@ -42,17 +42,23 @@
 
   function findBone(root, names) {
     let found = null;
+    // Priorité aux noms exacts / listés (main droite)
     root.traverse(function (o) {
       if (found || !o.isBone) return;
       for (let i = 0; i < names.length; i++) {
-        if (o.name === names[i] || o.name.indexOf(names[i]) >= 0) found = o;
+        if (o.name === names[i] || o.name.indexOf(names[i]) >= 0) { found = o; return; }
       }
     });
     if (!found) {
+      // Fallback: chercher explicitement main / poignet DROIT
       root.traverse(function (o) {
         if (found || !o.isBone) return;
         const n = o.name.toLowerCase();
-        if ((n.indexOf('wrist') >= 0 || n.indexOf('hand') >= 0) && n.indexOf('r') >= 0) found = o;
+        if ((n.indexOf('righthand') >= 0 || n.indexOf('righthand') >= 0 || n.indexOf('hand_r') >= 0 || n.indexOf('wrist_r') >= 0 || 
+             ((n.indexOf('wrist') >= 0 || n.indexOf('hand') >= 0) && (n.indexOf('.r') >= 0 || n.endsWith('r') || n.indexOf('_r') >= 0 || n.indexOf('right') >= 0))) &&
+            n.indexOf('left') < 0 && n.indexOf('.l') < 0 && n.indexOf('_l') < 0) {
+          found = o;
+        }
       });
     }
     return found;
@@ -193,8 +199,17 @@
       if (!rig || !rig.actions) return;
       opts = opts || {};
       if (!rig.actions[name]) {
-        const fallbacks = { Idle:['Idle_Gun','Idle_Neutral','Idle'], Walk:['Walk','Run'], Run:['Run','Walk'],
-          Shoot:['Idle_Gun_Shoot','Gun_Shoot','Idle_Gun_Pointing'], Aim:['Idle_Gun_Pointing','Idle_Gun'] };
+        const fallbacks = {
+          Idle: ['Idle_Gun','Idle_Neutral','Idle','Idle_Loop'],
+          Walk: ['Walk','Jog_Fwd_Loop','Walk_forwards'],
+          Run: ['Run','Sprint_Loop','Jog_Fwd_Loop','Run_Sprint'],
+          Shoot: ['Idle_Gun_Shoot','Gun_Shoot','Pistol_Shoot','Idle_Gun_Pointing'],
+          Aim: ['Idle_Gun_Pointing','Pistol_Aim_Neutral','Idle_Gun'],
+          Death: ['Death','Death01','Death_fall_backwards'],
+          Roll: ['Roll','Dodge_roll','Slide_Loop'],
+          Jump: ['Jump_Loop','Jump_in_the_air','NinjaJump_Idle_Loop'],
+          Crouch: ['Crouch_Idle_Loop','Idle_crouching']
+        };
         const list = fallbacks[name] || [];
         name = list.find(function (n) { return !!rig.actions[n]; }) || '';
         if (!name) return;
@@ -220,8 +235,17 @@
         const b = rig.bones[n]; b.ref.quaternion.copy(b.rest);
       });
       const crouch = st.st === 1, prone = st.st === 2, chute = st.para === 2, freefall = st.para === 1;
+      // Priorité des états aériens distincts
+      const isJet = !!st.jet;
+      const isPara = st.para === 2;
+      const isFreefall = st.para === 1 || (st.air && !isJet && !isPara);
+
       if (st.dead) this.play(rig, 'Death', { once:true });
       else if (st.slide) this.play(rig, 'Roll', { once:true });
+      else if (isJet || isPara || isFreefall) {
+        // Pas de marche / course en l'air
+        this.play(rig, 'Idle');
+      }
       else if (st.shoot && st.mv > 0.25) this.play(rig, 'Run_Shoot');
       else if (st.shoot) this.play(rig, 'Shoot');
       else if (st.aim) this.play(rig, 'Aim');
@@ -240,17 +264,32 @@
         b.ref.quaternion.multiply(new THREE.Quaternion().setFromEuler(e));
       }
       const swing = Math.sin((st.t || 0) * 8) * Math.min(1, st.mv || 0) * 0.12;
-      if (chute) {
-        // Bras levés vers les suspentes, jambes légèrement repliées.
-        bend('UpperArm.L', 0, 0, -1.55); bend('UpperArm.R', 0, 0, 1.55);
-        bend('LowerArm.L', -0.35, 0, -0.18); bend('LowerArm.R', -0.35, 0, 0.18);
-        bend('Hips', st.para === 2 ? 0.12 : -0.08, 0, 0);
-        bend('UpperLeg.L', 0.32, 0, 0); bend('UpperLeg.R', 0.32, 0, 0);
-        bend('LowerLeg.L', -0.48, 0, 0); bend('LowerLeg.R', -0.48, 0, 0);
-      } else if (freefall) {
-        bend('UpperArm.L', 0, 0, -1.15); bend('UpperArm.R', 0, 0, 1.15);
-        bend('LowerArm.L', -0.12, 0, -0.18); bend('LowerArm.R', -0.12, 0, 0.18);
-        bend('Hips', 0.18, 0, 0); bend('UpperLeg.L', -0.18, 0, 0); bend('UpperLeg.R', -0.18, 0, 0);
+
+      if (isJet) {
+        // === JETPACK : corps droit, bras vers l'avant comme s'il tenait des guidons ===
+        bend('UpperArm.L', -0.95, 0.15, -0.35);
+        bend('UpperArm.R', -0.95, -0.15, 0.35);
+        bend('LowerArm.L', -0.55, 0, -0.1);
+        bend('LowerArm.R', -0.55, 0, 0.1);
+        bend('Hand.L', 0.2, 0, 0); bend('Hand.R', 0.2, 0, 0);
+        bend('Hips', 0.05, 0, 0);
+        bend('UpperLeg.L', 0.08, 0, 0); bend('UpperLeg.R', 0.08, 0, 0);
+        bend('LowerLeg.L', -0.12, 0, 0); bend('LowerLeg.R', -0.12, 0, 0);
+        bend('Torso', -0.06, 0, 0);
+      } else if (isPara) {
+        // === PARACHUTE OUVERT : bras levés tenant les suspentes ===
+        bend('UpperArm.L', 0, 0, -1.65); bend('UpperArm.R', 0, 0, 1.65);
+        bend('LowerArm.L', -0.4, 0, -0.25); bend('LowerArm.R', -0.4, 0, 0.25);
+        bend('Hips', 0.1, 0, 0);
+        bend('UpperLeg.L', 0.35, 0, 0); bend('UpperLeg.R', 0.35, 0, 0);
+        bend('LowerLeg.L', -0.55, 0, 0); bend('LowerLeg.R', -0.55, 0, 0);
+      } else if (isFreefall) {
+        // === CHUTE LIBRE (saut avion) : bras écartés ===
+        bend('UpperArm.L', 0, 0, -1.25); bend('UpperArm.R', 0, 0, 1.25);
+        bend('LowerArm.L', -0.15, 0, -0.2); bend('LowerArm.R', -0.15, 0, 0.2);
+        bend('Hips', 0.15, 0, 0);
+        bend('UpperLeg.L', -0.2, 0, 0); bend('UpperLeg.R', -0.2, 0, 0);
+        bend('LowerLeg.L', 0.15, 0, 0); bend('LowerLeg.R', 0.15, 0, 0);
       } else if (prone) {
         bend('Hips', 1.18, 0, 0); bend('Torso', -0.18, 0, 0); bend('Chest', -0.1, 0, 0);
         bend('UpperLeg.L', -0.25 + swing, 0, 0); bend('UpperLeg.R', -0.25 - swing, 0, 0);
@@ -265,6 +304,33 @@
     }
 
   };
+
+  // Optional: load Universal Animation Library clips (for future retarget / extra poses)
+  window._ualClips = null;
+  CharAnim.loadUAL = function(done) {
+    if (window._ualClips) { if (done) done(window._ualClips); return; }
+    if (typeof THREE === 'undefined' || !THREE.GLTFLoader) { if (done) done(null); return; }
+    var loader = new THREE.GLTFLoader();
+    var urls = ['models/anims/UAL1_Standard.glb', 'models/anims/UAL2_Standard.glb'];
+    var remaining = urls.length, all = {};
+    urls.forEach(function(url) {
+      loader.load(url, function(gltf) {
+        (gltf.animations || []).forEach(function(clip) {
+          if (clip && clip.name) all[clip.name] = clip;
+        });
+        remaining--;
+        if (remaining <= 0) {
+          window._ualClips = all;
+          console.log('[CharAnim] UAL clips loaded:', Object.keys(all).length);
+          if (done) done(all);
+        }
+      }, undefined, function() {
+        remaining--;
+        if (remaining <= 0) { window._ualClips = all; if (done) done(all); }
+      });
+    });
+  };
+
   window.CharAnim = CharAnim;
   CharAnim.setModel = function (url) {
     if (!url || typeof url !== 'string') return false;
@@ -555,13 +621,14 @@
         CharAnim.applyState(window._playerRig, {
           mv: inPlane ? mv : mv,
           air: air,
+          jet: typeof jetting !== 'undefined' && jetting,
           slide: typeof sliding !== 'undefined' && sliding,
           dead: P.hp <= 0,
           shoot: !inPlane && typeof fh !== 'undefined' && fh,
           aim: !inPlane && typeof aiming !== 'undefined' && aiming,
           st: typeof st !== 'undefined' ? st : 0,
           para: typeof phase !== 'undefined' && phase === 'drop' ? (typeof paraOpen !== 'undefined' && paraOpen ? 2 : 1) : 0,
-          slide: typeof sliding !== 'undefined' && sliding, t: typeof animT !== 'undefined' ? animT : 0
+          t: typeof animT !== 'undefined' ? animT : 0
         }, dt);
         // planeTick() calcule une position monde depuis l'avion. Ne jamais l'écraser
         // avec P.x/P.z, qui restent les coordonnées de départ pendant cette phase.
@@ -575,14 +642,24 @@
 
       function animateBot(b, inAircraft) {
         if (!b || !b._rig || b.m !== b._rig.root) return;
+        const isAir = b.pl === 'fall' || b.pl === 'open' || (b.y != null && b.y > 1.5);
         const sp = b.pl === 'in' ? (b.wt > 0 ? 0.25 : 0.45) :
-          (b._v != null ? Math.min(1, b._v / 4.5) : (b.pl === 'fall' || b.pl === 'open' ? 0 : 0));
-        CharAnim.applyState(b._rig, { mv: sp, air: b.pl === 'fall' || b.pl === 'open', dead: b.hp <= 0, shoot: !!b.mz }, dt);
+          (isAir ? 0 : (b._v != null ? Math.min(1, b._v / 4.5) : 0));
+        CharAnim.applyState(b._rig, { 
+          mv: sp, 
+          air: isAir, 
+          dead: b.hp <= 0, 
+          shoot: !!b.mz,
+          para: b.pl === 'open' ? 2 : (b.pl === 'fall' ? 1 : 0)
+        }, dt);
         // Dans l'avion, planeBotStep() vient de positionner le rig : conserver cette position.
         if (!inAircraft) {
           b.m.position.set(b.x || 0, b.y || 0, b.z || 0);
+          // Toujours remettre rotation.x à 0 (évite les bots "de profil coincés dans les airs")
+          b.m.rotation.x = 0;
+          b.m.rotation.z = 0;
           if (b.yaw != null) b.m.rotation.y = b.yaw + Math.PI;
-          else if (b.tg && P) b.m.rotation.y = Math.atan2(P.x - b.x, P.z - b.z) + Math.PI;
+          else if (b.tg && typeof P !== 'undefined' && P) b.m.rotation.y = Math.atan2(P.x - b.x, P.z - b.z) + Math.PI;
         }
       }
       if (typeof bots !== 'undefined') bots.forEach(function (b) { animateBot(b, false); });
@@ -598,6 +675,7 @@
       setTimeout(boot, 250);
       return;
     }
+    try { CharAnim.loadUAL(); } catch(e) {}
     patchWeapons();
     patchTick();
     patchStart();

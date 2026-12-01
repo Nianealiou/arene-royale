@@ -278,6 +278,64 @@ function sfx(n){if(!AC||!soundEnabled)return;
  if(n==='shield'){tone(400,.08,'sine',.035,600)}
  if(n==='foot'){noise(.025,.012,380)}
 }
+// === Real OGG audio (military pack) with synth fallback ===
+window._arAudioBuf = window._arAudioBuf || {};
+window._arAudioLoading = window._arAudioLoading || {};
+function arLoadSound(key, url) {
+  if (window._arAudioBuf[key] || window._arAudioLoading[key]) return;
+  window._arAudioLoading[key] = true;
+  fetch(url).then(function(r){ return r.arrayBuffer(); }).then(function(ab){
+    if (!AC) return;
+    AC.decodeAudioData(ab.slice(0), function(buf){ window._arAudioBuf[key] = buf; }, function(){});
+  }).catch(function(){});
+}
+function arPlayBuf(key, vol) {
+  if (!AC || !soundEnabled || !window._arAudioBuf[key]) return false;
+  try {
+    var src = AC.createBufferSource();
+    var g = AC.createGain();
+    src.buffer = window._arAudioBuf[key];
+    g.gain.value = (vol == null ? 0.55 : vol) * (window.SK || 1) * 0.45;
+    src.connect(g); g.connect(master || AC.destination);
+    src.start(0);
+    return true;
+  } catch(e) { return false; }
+}
+// Preload common shots
+(function(){
+  var base = 'audio/military/ogg/';
+  var map = {
+    shot: base+'guns/assault_rifle_shot_01.ogg',
+    shotgun: base+'guns/shotgun_pump_shot_01.ogg',
+    sniper: base+'guns/sniper_bolt_shot_01.ogg',
+    reload: base+'guns/assault_rifle_reload_01.ogg',
+    pistol: base+'guns/pistol_9mm_shot_01.ogg',
+    explosion: base+'explosions/grenade_explosion_01.ogg',
+    hitwall: base+'bullets/bullet_hit_concrete_01.ogg',
+    step: base+'footsteps/boots_dirt_run_01.ogg',
+    grenade: base+'explosions/grenade_pin_01.ogg',
+    ricochet: base+'bullets/ricochet_01.ogg',
+    flyby: base+'bullets/bullet_flyby_01.ogg',
+    pump: base+'guns/shotgun_pump_rack_01.ogg'
+  };
+  Object.keys(map).forEach(function(k){ arLoadSound(k, map[k]); });
+})();
+var _oldSfx = sfx;
+sfx = function(n) {
+  if (!AC || !soundEnabled) return;
+  // Prefer real samples when available
+  if (n === 'shot' && arPlayBuf('shot', 0.5)) return;
+  if (n === 'shotgun' && arPlayBuf('shotgun', 0.6)) return;
+  if (n === 'sniper' && arPlayBuf('sniper', 0.55)) return;
+  if (n === 'reload' && arPlayBuf('reload', 0.45)) return;
+  if (n === 'explosion' && arPlayBuf('explosion', 0.7)) return;
+  if (n === 'hitwall' && arPlayBuf('hitwall', 0.4)) return;
+  if (n === 'grenade' && arPlayBuf('grenade', 0.4)) return;
+  if ((n === 'step' || n === 'foot') && arPlayBuf('step', 0.22)) return;
+  if (n === 'pump' && arPlayBuf('pump', 0.4)) return;
+  // Fallback to original synthetic
+  _oldSfx(n);
+};
 
 
 </script>
@@ -292,9 +350,9 @@ function sfx(n){if(!AC||!soundEnabled)return;
 <script>
 // Moteur : rendu, caméra, variables d'état, utilitaires de menu (mkB).
 const ren=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance',stencil:false});
-ren.setPixelRatio(Math.min(devicePixelRatio,1.12));ren.shadowMap.enabled=true;ren.shadowMap.type=THREE.PCFShadowMap;
+ren.setPixelRatio(Math.min(devicePixelRatio,1.5));ren.shadowMap.enabled=true;ren.shadowMap.type=THREE.PCFShadowMap;
 ren.toneMapping=THREE.ACESFilmicToneMapping;ren.toneMappingExposure=1.15;document.body.prepend(ren.domElement);
-const cam=new THREE.PerspectiveCamera(75,1,.1,200);cam.rotation.order='YXZ';
+const cam=new THREE.PerspectiveCamera(75,1,.1,350);cam.rotation.order='YXZ';
 const ml=new THREE.PointLight(0xffb060,0,8);ml.position.set(.15,-.08,-.8);cam.add(ml);
 function rs(){ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();if(run&&innerWidth<innerHeight){try{screen.orientation?.lock?.('landscape').catch(()=>{})}catch(e){}}}
 addEventListener('resize',rs);rs();
@@ -350,7 +408,7 @@ function blocked(x,z,r,ignoreBuilds){if(Math.abs(x)>54-r||Math.abs(z)>54-r)retur
  return 0}
 
 function mkSky(M){const g=new THREE.Group();g.add(new THREE.Mesh(new THREE.SphereGeometry(120,20,12),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{t:{value:new THREE.Color(M.top)},h:{value:new THREE.Color(M.sky)}},vertexShader:'varying float y;void main(){y=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'uniform vec3 t,h;varying float y;void main(){gl_FragColor=vec4(mix(h,t,pow(clamp(y,0.,1.),.55)),1.);}'})));
- const su=new THREE.Mesh(new THREE.SphereGeometry(5,10,8),new THREE.MeshBasicMaterial({color:0xfff4d0,fog:false}));su.position.set(40,55,30).setLength(100);g.add(su);return g}
+ const su=new THREE.Mesh(new THREE.SphereGeometry(6,12,10),new THREE.MeshBasicMaterial({color:0xfff4d0,fog:false,depthWrite:false}));su.position.set(40,55,30).setLength(95);g.add(su);return g}
 function mkTree(t){const g=new THREE.Group(),A=(ge,c,x,y,z)=>{const m=new THREE.Mesh(ge,new THREE.MeshLambertMaterial({color:c,flatShading:true}));m.position.set(x,y,z);m.castShadow=true;g.add(m);return m};
  if(t=='pine'||t=='snowpine'){A(new THREE.CylinderGeometry(.22,.32,2,6),0x5a3d22,0,1,0);for(let i=0;i<3;i++)A(new THREE.ConeGeometry(1.6-i*.35,1.6,7),t=='snowpine'&&i>0?0xe8f0f5:0x2a5a30,0,2.1+i*1.1,0)}
  else if(t=='oak'){A(new THREE.CylinderGeometry(.28,.4,2.2,6),0x5a4028,0,1.1,0);A(new THREE.IcosahedronGeometry(1.5,0),0x3f7a35,0,3.3,0)}
@@ -396,7 +454,7 @@ $('wv').onclick=e=>{const d=e.target.closest('.cd');if(!d)return;const j=+d.data
 function start(){
  audioInit();const M=MAPS[sel];s=sel*997+13;cam.fov=CFG.fov;cam.updateProjectionMatrix();baseFov=CFG.fov;
  stamina=100;jetFuel=100;aiming=false;sprinting=false;jetting=false;sliding=false;buildMode=false;mats={wood:50,stone:30,metal:20};
- scene=new THREE.Scene();scene.fog=new THREE.Fog(M.sky,40,120);sky=mkSky(M);scene.add(sky);
+ scene=new THREE.Scene();scene.fog=new THREE.Fog(M.sky,45,160);sky=mkSky(M);scene.add(sky);
  scene.add(new THREE.HemisphereLight(0xdfeeff,0x514438,1));
  sunL=new THREE.DirectionalLight(0xffe2b5,1.2);sunL.castShadow=true;sunL.shadow.mapSize.set(1024,1024);
  const sc=sunL.shadow.camera;sc.left=sc.bottom=-40;sc.right=sc.top=40;sc.near=1;sc.far=100;scene.add(sunL,sunL.target);
@@ -475,14 +533,34 @@ function start(){
  scene.add(cam);
  // DROP : avion qui survole — le joueur saute quand il veut
  phase='plane';paraOpen=false;dropY=48;
- // Avion simple
+ // Cargo Freighter (GLB) avec fallback procédural
  const planeG=new THREE.Group();
- const fus=new THREE.Mesh(new THREE.BoxGeometry(14,2.2,3.2),MT(0x4a5568));fus.position.y=0;planeG.add(fus);
- const wing=new THREE.Mesh(new THREE.BoxGeometry(2,.25,12),MT(0x3a4555));wing.position.set(0,.3,0);planeG.add(wing);
- const tail=new THREE.Mesh(new THREE.BoxGeometry(1.2,2.5,.3),MT(0x3a4555));tail.position.set(-6.5,1.2,0);planeG.add(tail);
- const nose=new THREE.Mesh(new THREE.BoxGeometry(2,1.6,2),MT(0x5a6578));nose.position.set(7.5,0,0);planeG.add(nose);
  planeG.position.set(-70,dropY,0);scene.add(planeG);
  window._plane=planeG;window._planeT=0;
+ // Fallback simple en attendant le chargement
+ (function(){
+   const fus=new THREE.Mesh(new THREE.BoxGeometry(14,2.2,3.2),MT(0x4a5568));fus.position.y=0;planeG.add(fus);
+   const wing=new THREE.Mesh(new THREE.BoxGeometry(2,.25,12),MT(0x3a4555));wing.position.set(0,.3,0);planeG.add(wing);
+   const tail=new THREE.Mesh(new THREE.BoxGeometry(1.2,2.5,.3),MT(0x3a4555));tail.position.set(-6.5,1.2,0);planeG.add(tail);
+   const nose=new THREE.Mesh(new THREE.BoxGeometry(2,1.6,2),MT(0x5a6578));nose.position.set(7.5,0,0);planeG.add(nose);
+   planeG.userData._fallback=true;
+ })();
+ // Charge le vrai cargo-freighter
+ if (typeof THREE !== 'undefined' && THREE.GLTFLoader) {
+   const loader = new THREE.GLTFLoader();
+   loader.load('models/vehicles/cargo-freighter-b4377e.glb', function(gltf) {
+     if (!window._plane) return;
+     // Nettoie le fallback
+     while (window._plane.children.length) window._plane.remove(window._plane.children[0]);
+     const model = gltf.scene;
+     model.scale.setScalar(0.35);
+     model.rotation.y = Math.PI / 2;
+     model.position.y = -1.5;
+     model.traverse(function(o){ if(o.isMesh){ o.castShadow=false; o.receiveShadow=false; }});
+     window._plane.add(model);
+     window._plane.userData._fallback = false;
+   }, undefined, function(err){ console.warn('Freighter load failed', err); });
+ }
  P={x:-70,y:dropY,vy:0,z:0,yaw:0,pitch:.15,hp:100,shield:50,team:0,rt:0,inBuilding:null};
  st=0;eh=1.6;gr=2;cd=0;kick=0;rl=0;rit=null;
  const a=WD[CFG.w0];inv=[{w:CFG.w0,mag:a.mag,res:a.mags},{w:CFG.kn,mag:1,res:0}];ci=0;
@@ -621,10 +699,16 @@ function ai(dt){
   b.lastSeen=Math.max(0,b.lastSeen-dt);b.grenT-=dt;
   if(b.mag<=0&&b.res>0){b.mag=30;b.res--;continue}
   b.tgT-=dt;if(b.tg&&b.tg.hp<=0)b.tg=null;
-  if(!b.tg||b.tgT<=0){const c=[P,...bots].filter(o=>o.team!==b.team&&o.hp>0).map(o=>({o,d:Math.hypot(o.x-b.x,o.z-b.z)})).sort((a,b)=>a.d-b.d).slice(0,3);
-   b.tg=c.length?c[Math.floor(Math.random()*c.length)].o:null;b.tgT=2+Math.random()*2}
+  if(!b.tg||b.tgT<=0){
+    // Cibles possibles : tous les ennemis (joueur + bots) sans priorité absolue sur le joueur
+    const candidates=[P,...bots].filter(o=>o && o.team!==b.team && o.hp>0);
+    // Pondération légère par distance (plus proche un peu plus probable) mais choix aléatoire parmi les 4 plus proches
+    const scored=candidates.map(o=>({o,d:Math.hypot(o.x-b.x,o.z-b.z)})).sort((a,b)=>a.d-b.d).slice(0,4);
+    b.tg=scored.length?scored[Math.floor(Math.random()*scored.length)].o:null;
+    b.tgT=1.8+Math.random()*2.5;
+  }
   const T=b.tg;if(!T)continue;
-  const dx=T.x-b.x,dz=T.z-b.z,d=Math.hypot(dx,dz)||1;b.m.rotation.y=Math.atan2(dx,dz);
+  const dx=T.x-b.x,dz=T.z-b.z,d=Math.hypot(dx,dz)||1;b.yaw=Math.atan2(dx,dz);b.m.rotation.y=b.yaw+Math.PI;
   if(b.state==='cover'){b.coverT-=dt;const cov=findCover(b);if(cov){const cx=cov.x-b.x,cz=cov.z-b.z,cd=Math.hypot(cx,cz)||1;if(cd>1.3){const nx=b.x+(cx/cd)*3*dt,nz=b.z+(cz/cd)*3*dt;if(!blocked(nx,b.z,.5))b.x=nx;if(!blocked(b.x,nz,.5))b.z=nz}}if(b.coverT<=0)b.state=Math.random()<.4?'flank':'hunt'}
   else if(b.state==='flank'){const fx=-dz/d*b.flankDir,fz=dx/d*b.flankDir;const nx=b.x+(fx*2.5+dx/d)*dt,nz=b.z+(fz*2.5+dz/d)*dt;if(!blocked(nx,b.z,.5))b.x=nx;if(!blocked(b.x,nz,.5))b.z=nz;if(d<6||Math.random()<.02)b.state='hunt'}
   else{let mx=0,mz=0;if(d>12){mx=dx/d;mz=dz/d}else if(d<5){mx=-dx/d;mz=-dz/d}else{mx=-dz/d*b.sd;mz=dx/d*b.sd}
@@ -634,7 +718,8 @@ function ai(dt){
   const u=b.m.userData;
   b.t-=dt;if(b.t<0&&b.mag>0){b.t=.8+Math.random();const o=new V(b.x,1.3,b.z),t=T===P?new V(P.x,P.y+eh-.2,P.z):new V(T.x,1.3,T.z);const dd=t.clone().sub(o),L=dd.length();RC.set(o,dd.normalize());RC.far=L;
    if(L<36&&!RC.intersectObjects(om,true).length){const hit=Math.random()<.4;b.mag--;if(b.gn.userData.mz){b.gn.userData.mz.visible=true;b.mz=.06}
-    tracer(b.gn.localToWorld(new V(0,0,-.6)),hit?t:t.clone().add(new V((Math.random()-.5)*2,0,(Math.random()-.5)*2)),0xff6a50);
+    const muzzle=new V(b.x - Math.sin(b.yaw||0)*0.6, 1.35, b.z - Math.cos(b.yaw||0)*0.6);
+    tracer(muzzle,hit?t:t.clone().add(new V((Math.random()-.5)*2,0,(Math.random()-.5)*2)),0xff6a50);
     if(hit){sfx('shot');if(T===P)hurtP(9,b);else hurtB(T,9,b)}}}
   if(b.grenT<=0&&d>7&&d<15&&Math.random()<.35){b.grenT=16+Math.random()*12;sfx('grenade');const dir=new V(dx/d,.3,dz/d);const m=window.makeGrenadeMesh?window.makeGrenadeMesh():new THREE.Mesh(new THREE.SphereGeometry(.12,6,5),MP(0x2d4a2d));m.position.set(b.x,1.4,b.z);scene.add(m);pr.push({m,v:dir.multiplyScalar(12).add(new V(0,2,0)),k:'g',t:1.7})}
  }
@@ -653,7 +738,7 @@ function botsTick(dt){if(!window.PB||!PB.length||!scene)return;botT+=dt;const pp
   if(b.pl==='fall'){b.vy=Math.max(-32,b.vy-12*dt);b.y+=b.vy*dt;if(b.y<24){b.pl='open';b.vy=-4;b.cv=botChute();scene.add(b.cv)}}else b.y+=b.vy*dt;
   const g=groundAt(b.x,b.z,b.y+.3);
   if(b.y<=g){b.y=g;b.pl='play';b.m.rotation.x=0;b.m.position.set(b.x,b.y,b.z);if(b.cv){scene.remove(b.cv);b.cv=null}PB.splice(i,1);bots.push(b);continue}
-  b.m.position.set(b.x,b.y,b.z);b.m.rotation.y=Math.atan2(b.tx-b.x,b.tz-b.z);if(b.cv)b.cv.position.set(b.x,b.y,b.z);
+  b.m.position.set(b.x,b.y,b.z);b.yaw=Math.atan2(b.tx-b.x,b.tz-b.z);b.m.rotation.y=b.yaw+Math.PI;if(b.cv)b.cv.position.set(b.x,b.y,b.z);
   pose(b.m,{ph:0,spd:0,run:0,st:0,air:0,cat:'Fusil',aim:0,kick:0,land:0,t:botT,para:b.pl==='open'?2:1,off:1},dt)}}
 
 </script>
