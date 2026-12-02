@@ -1321,24 +1321,36 @@ const st2=start;start=function(){st2();botsBoard();planeBuild();snd('go')};
 <script src="assets-v7.js"></script>
 
 
-<div id="updBtn" style="display:none;position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:9999;background:#ffd23f;color:#1a0b4a;font:800 15px system-ui;padding:14px 22px;border-radius:14px;border:none;box-shadow:0 8px 24px #0008;cursor:pointer">Mettre à jour v6.7</div>
-
+<!-- Update button: only shown when a real new SW is waiting (no loop) -->
+<div id="updBtn" style="display:none;position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:9999;background:#ffd23f;color:#1a0b4a;font:800 15px system-ui;padding:14px 22px;border-radius:14px;border:none;box-shadow:0 8px 24px #0008;cursor:pointer">Mettre à jour</div>
 <script>
 (function(){
   if (!('serviceWorker' in navigator)) return;
   var btn = document.getElementById('updBtn');
+  var shown = false;
   function showUpdate(reg) {
-    if (!btn) return;
+    if (!btn || shown) return;
+    shown = true;
     btn.style.display = 'block';
     btn.onclick = function() {
+      btn.style.display = 'none';
       if (reg && reg.waiting) reg.waiting.postMessage({type:'SKIP_WAITING'});
-      // Force hard reload
-      caches.keys().then(function(ks){ return Promise.all(ks.map(function(k){ return caches.delete(k); })); })
-        .then(function(){ location.reload(true); })
-        .catch(function(){ location.reload(true); });
+      // one-shot reload after activate
+      var once = false;
+      navigator.serviceWorker.addEventListener('controllerchange', function() {
+        if (once) return; once = true;
+        location.reload();
+      });
+      // safety timeout
+      setTimeout(function(){ location.reload(); }, 1200);
     };
   }
-  navigator.serviceWorker.register('./sw.js?v=67').then(function(reg) {
+  // Do NOT re-register with query string every time; use existing registration
+  navigator.serviceWorker.getRegistration().then(function(reg) {
+    if (!reg) {
+      navigator.serviceWorker.register('./sw.js').catch(function(){});
+      return;
+    }
     if (reg.waiting) showUpdate(reg);
     reg.addEventListener('updatefound', function() {
       var nw = reg.installing;
@@ -1347,30 +1359,9 @@ const st2=start;start=function(){st2();botsBoard();planeBuild();snd('go')};
         if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdate(reg);
       });
     });
+    // Quiet update check once
+    try { reg.update(); } catch(e) {}
   }).catch(function(){});
-  // Also listen for controllerchange
-  var refreshing = false;
-  navigator.serviceWorker.addEventListener('controllerchange', function() {
-    if (refreshing) return;
-    refreshing = true;
-    location.reload();
-  });
-  // Fallback: always offer a force-clear button after 4s if still old cache suspected
-  setTimeout(function(){
-    if (btn && btn.style.display === 'none') {
-      // show a smaller force refresh option once
-      btn.textContent = 'Forcer rechargement (vider cache)';
-      btn.style.display = 'block';
-      btn.style.background = '#36e2ff';
-      btn.onclick = function(){
-        caches.keys().then(function(ks){ return Promise.all(ks.map(function(k){ return caches.delete(k); })); })
-          .then(function(){ return navigator.serviceWorker.getRegistrations(); })
-          .then(function(regs){ return Promise.all(regs.map(function(r){ return r.unregister(); })); })
-          .then(function(){ location.href = location.href.split('?')[0] + '?v=67&t=' + Date.now(); })
-          .catch(function(){ location.reload(true); });
-      };
-    }
-  }, 5000);
 })();
 </script>
 </body>

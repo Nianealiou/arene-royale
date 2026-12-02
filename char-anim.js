@@ -354,11 +354,40 @@
     return true;
   };
 
+  function clearHandWeapons(rigRoot) {
+    if (!rigRoot) return;
+    const names = ['Wrist.R', 'Hand.R', 'mixamorigRightHand', 'RightHand', 'Wrist.L', 'Hand.L'];
+    const bones = [];
+    rigRoot.traverse(function (o) {
+      if (!o.isBone) return;
+      const n = o.name;
+      for (let i = 0; i < names.length; i++) {
+        if (n === names[i] || n.indexOf(names[i]) >= 0) { bones.push(o); break; }
+      }
+    });
+    // Also clear any marked weapon groups on the root
+    const toRemove = [];
+    rigRoot.traverse(function (o) {
+      if (o.userData && (o.userData.arWeapon || o.userData.arGunApplied != null)) toRemove.push(o);
+    });
+    toRemove.forEach(function (o) { if (o.parent) o.parent.remove(o); });
+    bones.forEach(function (bone) {
+      // Remove non-bone children (old weapons) from the hand/wrist
+      const kids = bone.children.slice();
+      kids.forEach(function (ch) {
+        if (!ch.isBone) bone.remove(ch);
+      });
+    });
+  }
+
   function attachWeapon(rigRoot, weaponMesh, cat) {
     if (!rigRoot || !weaponMesh) return;
+    // Toujours retirer l'ancienne arme (ex: pistolet collé) avant d'en mettre une nouvelle
+    clearHandWeapons(rigRoot);
     const g = GRIP[cat] || GRIP.Fusil;
     const bone = findBone(rigRoot, g.bone);
     if (weaponMesh.parent) weaponMesh.parent.remove(weaponMesh);
+    weaponMesh.userData.arWeapon = true;
     if (bone) {
       bone.add(weaponMesh);
       weaponMesh.position.set(g.pos[0], g.pos[1], g.pos[2]);
@@ -427,8 +456,26 @@
     window.holdW = function (c, id) {
       const w = mkW(id);
       const cat = typeof WD !== 'undefined' && WD[id] ? WD[id].cat : 'Fusil';
-      if (c && c.userData && c.userData.charGLB) attachWeapon(c, w, cat);
-      else {
+      if (c && c.userData && c.userData.charGLB) {
+        attachWeapon(c, w, cat);
+      } else {
+        // Personnage procédural : enlever l'ancienne arme attachée au torso/groupe
+        if (c) {
+          const kids = c.children.slice();
+          kids.forEach(function (ch) {
+            if (ch.userData && ch.userData.arWeapon) c.remove(ch);
+            // Anciens holdW sans flag : petits groupes d'armes près de la main
+            if (ch.type === 'Group' && ch.children && ch.children.length && ch.position && ch.position.y > 0.8) {
+              // ne pas supprimer le corps du perso, seulement d'éventuels groupes d'armes
+            }
+          });
+          // Nettoyage ciblé : si un ancien holdW a mis l'arme en enfant direct
+          for (let i = c.children.length - 1; i >= 0; i--) {
+            const ch = c.children[i];
+            if (ch.userData && ch.userData.arWeapon) c.remove(ch);
+          }
+        }
+        w.userData.arWeapon = true;
         w.position.set(0.22, 1.15, 0.35);
         w.rotation.set(0, Math.PI, 0);
         if (c) c.add(w);
