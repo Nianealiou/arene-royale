@@ -166,7 +166,7 @@ body.menu-open #hudTop{visibility:hidden}
 <div id="modes" class="scr"><button id="mback">‹ Retour</button><h2>MODES DE JEU</h2><div id="cards"></div>
  <div id="mbot"><div><small style="color:#36e2ff;font:900 italic 12px sans-serif">Terrain</small><div class="row" id="maps"></div></div><div class="row" id="cusr" style="display:none"><div class="row" id="ns"></div><div class="row" id="md"></div><div class="row" id="rp"></div></div></div></div>
 <div id="res" class="scr"><div class="rb"><h2 id="rt"></h2><div id="rp2"></div><div id="rs"></div><div class="xb big"><i id="rx"></i></div><p id="rl"></p><div class="rbtn"><button id="rr">REJOUER</button><button id="rq">LOBBY</button></div></div></div>
-<div id="splash" class="scr show"><div class="logo"><i>ARÈNE</i><b>ROYALE</b></div><div id="ld"><i id="ldb"></i></div><p id="ldt">Préparation du lobby…</p><p id="tap">TOUCHE POUR JOUER</p><small id="ver">v0.6 · hors ligne</small></div>
+<div id="splash" class="scr show"><div class="logo"><i>ARÈNE</i><b>ROYALE</b></div><div id="ld"><i id="ldb"></i></div><p id="ldt">Préparation du lobby…</p><p id="tap">TOUCHE POUR JOUER</p><small id="ver">v6.7 · hors ligne</small></div>
 </div>
 <script>
 
@@ -1320,5 +1320,58 @@ const st2=start;start=function(){st2();botsBoard();planeBuild();snd('go')};
 <script src="char-anim.js"></script>
 <script src="assets-v7.js"></script>
 
+
+<div id="updBtn" style="display:none;position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:9999;background:#ffd23f;color:#1a0b4a;font:800 15px system-ui;padding:14px 22px;border-radius:14px;border:none;box-shadow:0 8px 24px #0008;cursor:pointer">Mettre à jour v6.7</div>
+
+<script>
+(function(){
+  if (!('serviceWorker' in navigator)) return;
+  var btn = document.getElementById('updBtn');
+  function showUpdate(reg) {
+    if (!btn) return;
+    btn.style.display = 'block';
+    btn.onclick = function() {
+      if (reg && reg.waiting) reg.waiting.postMessage({type:'SKIP_WAITING'});
+      // Force hard reload
+      caches.keys().then(function(ks){ return Promise.all(ks.map(function(k){ return caches.delete(k); })); })
+        .then(function(){ location.reload(true); })
+        .catch(function(){ location.reload(true); });
+    };
+  }
+  navigator.serviceWorker.register('./sw.js?v=67').then(function(reg) {
+    if (reg.waiting) showUpdate(reg);
+    reg.addEventListener('updatefound', function() {
+      var nw = reg.installing;
+      if (!nw) return;
+      nw.addEventListener('statechange', function() {
+        if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdate(reg);
+      });
+    });
+  }).catch(function(){});
+  // Also listen for controllerchange
+  var refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', function() {
+    if (refreshing) return;
+    refreshing = true;
+    location.reload();
+  });
+  // Fallback: always offer a force-clear button after 4s if still old cache suspected
+  setTimeout(function(){
+    if (btn && btn.style.display === 'none') {
+      // show a smaller force refresh option once
+      btn.textContent = 'Forcer rechargement (vider cache)';
+      btn.style.display = 'block';
+      btn.style.background = '#36e2ff';
+      btn.onclick = function(){
+        caches.keys().then(function(ks){ return Promise.all(ks.map(function(k){ return caches.delete(k); })); })
+          .then(function(){ return navigator.serviceWorker.getRegistrations(); })
+          .then(function(regs){ return Promise.all(regs.map(function(r){ return r.unregister(); })); })
+          .then(function(){ location.href = location.href.split('?')[0] + '?v=67&t=' + Date.now(); })
+          .catch(function(){ location.reload(true); });
+      };
+    }
+  }, 5000);
+})();
+</script>
 </body>
 </html>
