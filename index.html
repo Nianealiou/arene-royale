@@ -171,11 +171,11 @@ body.menu-open #hudTop{visibility:hidden}
 <div id="ar-update-ui"><button id="ar-update" class="update" hidden>MISE À JOUR DISPONIBLE · ACTUALISER</button><button id="ar-install" hidden>INSTALLER L’APPLICATION</button></div><div id="ar-update-status" role="status"></div>
 <script>
 (()=>{
- const BUILD='ar-v7-collisions-anim-update-20261204';
+ const BUILD='ar-v7-collision-sweep-animation-20261204';
  const repo='nianealiou/arene-royale';
  const updateBtn=document.getElementById('ar-update'), installBtn=document.getElementById('ar-install'), status=document.getElementById('ar-update-status');
  let installPrompt=null, registration=null;
- const say=(msg)=>{status.textContent=msg;status.style.display='block';};
+ const say=msg=>{status.textContent=msg;status.style.display='block';};
  const standalone=()=>matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches||navigator.standalone===true;
  const refreshInstall=()=>{installBtn.hidden=standalone();};
  refreshInstall();
@@ -183,15 +183,15 @@ body.menu-open #hudTop{visibility:hidden}
  window.addEventListener('appinstalled',()=>{installPrompt=null;refreshInstall();say('Application installée.');});
  installBtn.addEventListener('click',async()=>{
    if(installPrompt){installPrompt.prompt();const result=await installPrompt.userChoice;installPrompt=null;if(result&&result.outcome==='accepted')say('Installation acceptée.');else say('Installation annulée.');return;}
-   say('Pour installer le raccourci : ouvre le menu ⋮ de Chrome puis choisis « Installer l’application » ou « Ajouter à l’écran d’accueil ».');
+   say('Dans Chrome : menu ⋮ puis « Installer l’application » ou « Ajouter à l’écran d’accueil ».');
  });
- if(!('serviceWorker' in navigator)||!location.protocol.startsWith('http')){installBtn.hidden=true;return;}
+ if(!('serviceWorker' in navigator)||!location.protocol.startsWith('http'))return;
  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__arApplyingUpdate)return;window.__arApplyingUpdate=true;location.reload();});
  navigator.serviceWorker.register('./sw.js').then(async reg=>{
    registration=reg;
    if(reg.waiting)showUpdate();
    reg.addEventListener('updatefound',()=>{const worker=reg.installing;if(!worker)return;worker.addEventListener('statechange',()=>{if(worker.state==='installed'&&navigator.serviceWorker.controller)showUpdate();});});
-   checkRemote();
+   await checkRemote();
    setInterval(()=>{reg.update().catch(()=>{});checkRemote();},5*60*1000);
  }).catch(()=>{});
  function showUpdate(){updateBtn.hidden=false;}
@@ -208,15 +208,13 @@ body.menu-open #hudTop{visibility:hidden}
    updateBtn.disabled=true;updateBtn.textContent='RECHERCHE DE LA MISE À JOUR…';
    try{
      if(!registration)registration=await navigator.serviceWorker.getRegistration();
-     if(registration){
-       await registration.update();
-       const waiting=registration.waiting;
+     if(registration){await registration.update();const waiting=registration.waiting;
        if(waiting){waiting.postMessage({type:'SKIP_WAITING'});say('Mise à jour appliquée, rechargement…');return;}
        const installing=registration.installing;
        if(installing){say('Téléchargement des fichiers…');installing.addEventListener('statechange',()=>{if(installing.state==='installed'&&registration.waiting){registration.waiting.postMessage({type:'SKIP_WAITING'});say('Mise à jour appliquée, rechargement…');}});return;}
      }
-     say('Aucune nouvelle version téléchargée. Vérifie ta connexion puis réessaie.');
-   }catch(_){say('Impossible de télécharger la mise à jour. Réessaie avec Internet.');}
+     say('Aucune nouvelle version détectée. Recharge la page et réessaie.');
+   }catch(_){say('Impossible de télécharger la mise à jour. Vérifie ta connexion.');}
    updateBtn.disabled=false;updateBtn.textContent='MISE À JOUR DISPONIBLE · RÉESSAYER';
  });
 })();
