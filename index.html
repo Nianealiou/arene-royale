@@ -119,6 +119,11 @@ input[type=range]{width:100%;accent-color:var(--ye)}#cdrag{position:absolute;lef
 body.menu-open #hudTop{visibility:hidden}
 #rot{display:none;position:fixed;inset:0;z-index:99;background:#150b3a;color:#ffd23f;font:900 italic 24px var(--ff);align-items:center;justify-content:center;text-align:center;line-height:1.4}@media(orientation:portrait){#rot{display:flex}}
 #err{display:none;position:fixed;left:0;right:0;bottom:0;z-index:100;background:#b0155a;color:#fff;font:12px system-ui;padding:4px 8px}
+
+#ar-update-ui{position:fixed;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:120;display:flex;gap:8px;align-items:center;justify-content:center;max-width:96vw;pointer-events:none}
+#ar-update-ui button{pointer-events:auto;border:1px solid #ffe16a;border-radius:12px;padding:10px 13px;background:#24145c;color:#fff;font:800 12px system-ui;box-shadow:0 4px 18px #0009}
+#ar-update-ui button.update{background:#f5cf36;color:#1a1238}
+#ar-update-status{display:none;position:fixed;top:58px;left:50%;transform:translateX(-50%);z-index:120;background:#150b3aee;color:#fff;padding:8px 12px;border-radius:10px;font:12px system-ui;text-align:center;max-width:92vw}
 </style>
 </head>
 <body>
@@ -163,6 +168,58 @@ body.menu-open #hudTop{visibility:hidden}
 <div id="splash" class="scr show"><div class="logo"><i>ARÈNE</i><b>ROYALE</b></div><div id="ld"><i id="ldb"></i></div><p id="ldt">Préparation du lobby…</p><p id="tap">TOUCHE POUR JOUER</p><small id="ver">v7 · hors ligne</small></div>
 </div>
 <script src="game.js?v=7"></script>
-<script>if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{})</script>
+<div id="ar-update-ui"><button id="ar-update" class="update" hidden>MISE À JOUR DISPONIBLE · ACTUALISER</button><button id="ar-install" hidden>INSTALLER L’APPLICATION</button></div><div id="ar-update-status" role="status"></div>
+<script>
+(()=>{
+ const BUILD='ar-v7-collisions-anim-update-20261204';
+ const repo='nianealiou/arene-royale';
+ const updateBtn=document.getElementById('ar-update'), installBtn=document.getElementById('ar-install'), status=document.getElementById('ar-update-status');
+ let installPrompt=null, registration=null;
+ const say=(msg)=>{status.textContent=msg;status.style.display='block';};
+ const standalone=()=>matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches||navigator.standalone===true;
+ const refreshInstall=()=>{installBtn.hidden=standalone();};
+ refreshInstall();
+ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;installBtn.hidden=standalone();});
+ window.addEventListener('appinstalled',()=>{installPrompt=null;refreshInstall();say('Application installée.');});
+ installBtn.addEventListener('click',async()=>{
+   if(installPrompt){installPrompt.prompt();const result=await installPrompt.userChoice;installPrompt=null;if(result&&result.outcome==='accepted')say('Installation acceptée.');else say('Installation annulée.');return;}
+   say('Pour installer le raccourci : ouvre le menu ⋮ de Chrome puis choisis « Installer l’application » ou « Ajouter à l’écran d’accueil ».');
+ });
+ if(!('serviceWorker' in navigator)||!location.protocol.startsWith('http')){installBtn.hidden=true;return;}
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__arApplyingUpdate)return;window.__arApplyingUpdate=true;location.reload();});
+ navigator.serviceWorker.register('./sw.js').then(async reg=>{
+   registration=reg;
+   if(reg.waiting)showUpdate();
+   reg.addEventListener('updatefound',()=>{const worker=reg.installing;if(!worker)return;worker.addEventListener('statechange',()=>{if(worker.state==='installed'&&navigator.serviceWorker.controller)showUpdate();});});
+   checkRemote();
+   setInterval(()=>{reg.update().catch(()=>{});checkRemote();},5*60*1000);
+ }).catch(()=>{});
+ function showUpdate(){updateBtn.hidden=false;}
+ async function checkRemote(){
+   try{
+     const meta=await fetch('https://api.github.com/repos/'+repo,{cache:'no-store',headers:{'Accept':'application/vnd.github+json'}});
+     if(!meta.ok)return;const info=await meta.json();
+     const remote=await fetch('https://raw.githubusercontent.com/'+repo+'/'+info.default_branch+'/sw.js?check='+Date.now(),{cache:'no-store'});
+     if(!remote.ok)return;const source=await remote.text();const match=source.match(/const\s+V\s*=\s*['"]([^'"]+)['"]/);
+     if(match&&match[1]!==BUILD)showUpdate();
+   }catch(_){/* Le jeu reste jouable hors ligne. */}
+ }
+ updateBtn.addEventListener('click',async()=>{
+   updateBtn.disabled=true;updateBtn.textContent='RECHERCHE DE LA MISE À JOUR…';
+   try{
+     if(!registration)registration=await navigator.serviceWorker.getRegistration();
+     if(registration){
+       await registration.update();
+       const waiting=registration.waiting;
+       if(waiting){waiting.postMessage({type:'SKIP_WAITING'});say('Mise à jour appliquée, rechargement…');return;}
+       const installing=registration.installing;
+       if(installing){say('Téléchargement des fichiers…');installing.addEventListener('statechange',()=>{if(installing.state==='installed'&&registration.waiting){registration.waiting.postMessage({type:'SKIP_WAITING'});say('Mise à jour appliquée, rechargement…');}});return;}
+     }
+     say('Aucune nouvelle version téléchargée. Vérifie ta connexion puis réessaie.');
+   }catch(_){say('Impossible de télécharger la mise à jour. Réessaie avec Internet.');}
+   updateBtn.disabled=false;updateBtn.textContent='MISE À JOUR DISPONIBLE · RÉESSAYER';
+ });
+})();
+</script>
 </body>
 </html>
